@@ -36,3 +36,17 @@ storage:
   approvals: engineering/approvals
   evidence: engineering/evidence
   audit: engineering/audit/events.jsonl
+governance_policy:
+  enforce_risk_floor: true
+  protected_paths:
+  - engineering/epe.yaml
+  - engineering/policies/**
+  - engineering/schemas/**
+  high_risk_paths:
+  - engineering/epe.yaml
+  - engineering/policies/**
+  - engineering/schemas/**
+  - engineering/contracts/**
+  - docs/architecture/**
+  medium_blast_threshold: 15
+  high_blast_threshold: 80

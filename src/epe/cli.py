@@ -24,6 +24,7 @@ from epe.graph.builder import build_graph, build_graph_incremental, load_graph, 
 from epe.graph.builder import analyze_impact, trace_path
 from epe.context.resolver import resolve_context, load_cached_context, store_cached_context
 from epe.governance.gates import finalize_gate
+from epe.governance.risk import derive_risk_floor, effective_protected_paths
 from epe.governance.tasks import load_task, save_task, create_task, validate_task, transition_task, check_scope
 from epe.governance.policies import validate_policy_files, load_workflow_requirements
 from epe.core.policy import validate_policy_document
@@ -35,7 +36,7 @@ from epe.parsers.python import parse_python_tree
 from epe.verification.architecture import validate_architecture, diff_architecture_snapshots
 from epe.verification.import_boundaries import validate_import_boundaries
 from epe.verification.mapping import validate_mapping
-from epe.verification.runner import evidence_validity, load_evidence, load_required_checks, run_checks
+from epe.verification.runner import assess_defeasible_validity, evidence_validity, load_evidence, load_required_checks, run_checks
 from epe.adapters.hosts.base import capability_matrix, LocalHostAdapter
 from epe.adapters.hosts.hermes import HermesHostAdapter
 from epe.adapters.hosts.acp import HermesACPAdapter
@@ -340,7 +341,21 @@ def cmd_task_classify(args) -> CommandResult:
     if workflow_ds:
         return _result("task classify", "error", workflow_ds, {"id": task.id, "type": task.type})
     missing = [field for field in required or () if not task.raw.get(field)]
-    return _result("task classify", "blocked" if missing else "passed", [Diagnostic("EPE-TASK-INCOMPLETE", Severity.ERROR, "任务缺少必要字段: " + ", ".join(missing))] if missing else [], {"id": task.id, "type": task.type, "risk": task.risk, "missing": missing, "confidence": "declared"})
+    built = _load_registry(root, config)
+    snap, _ = load_graph(root, config)
+    determined_blast = 0
+    if snap is not None:
+        imp = analyze_impact(snap, list(task.target_entities), budget=500)
+        determined_blast = sum(1 for item in imp["impacts"] if item.get("classification") == "determined")
+        graph_incomplete = bool(imp.get("incomplete"))
+    else:
+        graph_incomplete = False
+    risk_info = derive_risk_floor(
+        task, built.registry, config,
+        determined_blast_radius=determined_blast,
+        graph_incomplete=graph_incomplete,
+    )
+    return _result("task classify", "blocked" if missing else "passed", [Diagnostic("EPE-TASK-INCOMPLETE", Severity.ERROR, "任务缺少必要字段: " + ", ".join(missing))] if missing else [], {"id": task.id, "type": task.type, "risk": task.risk, "effective_risk": risk_info["effective_risk"], "risk_assessment": risk_info, "missing": missing, "confidence": "declared"})
 
 
 def cmd_task_transition(args) -> CommandResult:
@@ -421,7 +436,7 @@ def cmd_changeset_transition(args) -> CommandResult:
             if args.event == "complete":
                 try:
                     actual = compare_baseline(root, config, value)
-                    scope_ok, violations = check_scope(actual, value["write_scope"], value["protected"])
+                    scope_ok, violations = check_scope(actual, value["write_scope"], effective_protected_paths(value, config))
                     if violations:
                         scope_diagnostics.append(Diagnostic("EPE-GATE-SCOPE", Severity.ERROR, "实际修改超出 ChangeSet 范围: " + ", ".join(violations)))
                 except (OSError, ValueError, TypeError, KeyError) as exc:
@@ -940,7 +955,46 @@ def cmd_check(args) -> CommandResult:
     for eid in target_ids:
         _, ds = validate_design(built.registry, eid, root); design_ds.extend(ds)
     design_ok = not any(d.is_error for d in design_ds + built.diagnostics)
-    if task and task.risk in {"medium", "high"}:
+    snap, gds = load_graph(root, config); arch_ok = False; arch_ds: list[Diagnostic] = []
+    if snap:
+        _, arch_ds = _check_architecture_policy(root, config, snap)
+        arch_ok = not any(d.is_error for d in arch_ds)
+    scope_ok = True; scope_ds: list[Diagnostic] = []; actual_paths: list[str] = []
+    if task is None or not task.changeset:
+        scope_ok = False
+        scope_ds.append(Diagnostic("EPE-CHANGESET-MISSING", Severity.ERROR, "缺少任务或关联 ChangeSet，无法核对范围"))
+    if task and task.changeset:
+        try:
+            changeset_path, _ = changeset_paths(root, config, task.changeset)
+            if changeset_path.is_symlink(): raise ValueError("ChangeSet 记录不能是符号链接")
+            changeset = strict_json_loads(changeset_path.read_text(encoding="utf-8"))
+            validate_changeset(changeset, task.id)
+            if changeset["id"] != task.changeset: raise ValueError("ChangeSet ID 不匹配")
+            if changeset["status"] not in {"active", "completed"}: raise ValueError("ChangeSet 未激活或已中止，不能满足完成门禁")
+            actual_paths = compare_baseline(root, config, changeset)
+            from epe.governance.tasks import check_scope
+            scope_ok, violations = check_scope(actual_paths, changeset["write_scope"], effective_protected_paths(changeset, config))
+            if violations: scope_ds.append(Diagnostic("EPE-GATE-SCOPE", Severity.ERROR, "实际修改超出 ChangeSet 范围: " + ", ".join(violations)))
+        except (OSError, ValueError, TypeError, KeyError) as exc:
+            scope_ok = False
+            scope_ds.append(Diagnostic("EPE-SCOPE-BASELINE", Severity.ERROR, f"无法验证 ChangeSet 基线或范围: {exc}"))
+    determined_blast = 0
+    graph_incomplete = snap is None
+    if snap is not None:
+        imp = analyze_impact(snap, target_ids, budget=500)
+        determined_blast = sum(1 for item in imp["impacts"] if item.get("classification") == "determined")
+        graph_incomplete = bool(imp.get("incomplete"))
+    risk_info = derive_risk_floor(
+        task, built.registry, config,
+        modified_paths=actual_paths,
+        determined_blast_radius=determined_blast,
+        graph_incomplete=graph_incomplete,
+    ) if task else {"declared_risk": None, "floor_risk": None, "effective_risk": None, "enforced": False, "downgraded": False, "determined_blast_radius": determined_blast, "reasons": []}
+    effective_risk = risk_info["effective_risk"]
+    if task and risk_info["enforced"] and risk_info["downgraded"]:
+        design_ok = False
+        design_ds.append(Diagnostic("EPE-RISK-DOWNGRADE", Severity.ERROR, f"任务声明风险 {task.risk} 低于策略推导下限 {risk_info['floor_risk']} ({', '.join(risk_info['reasons'])})"))
+    if task and effective_risk in {"medium", "high"}:
         try:
             approval_dir = _safe_input(root, config.get("storage", {}).get("approvals", "engineering/approvals"))
         except (ValueError, TypeError):
@@ -991,44 +1045,32 @@ def cmd_check(args) -> CommandResult:
             if record["id"] in revoked: continue
             entity = built.registry.get(str(record.get("entity_id", "")))
             if entity is None: continue
-            if task.risk == "medium" and (not owner or identity["id"] == owner): continue
+            if effective_risk == "medium" and (not owner or identity["id"] == owner): continue
             try: revision = design_revision(root, entity, built.registry)
             except (OSError, ValueError): continue
-            state, _ = assess_approval(revision, record, identity, task.risk)
+            state, _ = assess_approval(revision, record, identity, effective_risk)
             if state == "valid": approved_entities.add(entity.id)
         missing_approvals = [eid for eid in target_ids if eid not in approved_entities]
         if missing_approvals:
             design_ok = False
-            design_ds.append(Diagnostic("EPE-GATE-APPROVAL", Severity.ERROR, f"{task.risk} 风险任务缺少适用的可信审批: {', '.join(missing_approvals)}"))
+            design_ds.append(Diagnostic("EPE-GATE-APPROVAL", Severity.ERROR, f"{effective_risk} 风险任务缺少适用的可信审批: {', '.join(missing_approvals)}"))
     codes, pds = parse_python_tree(root, config.get("managed", {}).get("code_roots", ["src"])); _, map_ds = validate_mapping(built.registry, codes); mapping_ok = not any(d.is_error for d in map_ds + pds)
-    snap, gds = load_graph(root, config); arch_ok = False; arch_ds: list[Diagnostic] = []
-    if snap:
-        _, arch_ds = _check_architecture_policy(root, config, snap)
-        arch_ok = not any(d.is_error for d in arch_ds)
-    scope_ok = True; scope_ds: list[Diagnostic] = []
-    if task is None or not task.changeset:
-        scope_ok = False
-        scope_ds.append(Diagnostic("EPE-CHANGESET-MISSING", Severity.ERROR, "缺少任务或关联 ChangeSet，无法核对范围"))
-    if task and task.changeset:
-        try:
-            changeset_path, _ = changeset_paths(root, config, task.changeset)
-            if changeset_path.is_symlink(): raise ValueError("ChangeSet 记录不能是符号链接")
-            changeset = strict_json_loads(changeset_path.read_text(encoding="utf-8"))
-            validate_changeset(changeset, task.id)
-            if changeset["id"] != task.changeset: raise ValueError("ChangeSet ID 不匹配")
-            if changeset["status"] not in {"active", "completed"}: raise ValueError("ChangeSet 未激活或已中止，不能满足完成门禁")
-            actual = compare_baseline(root, config, changeset)
-            from epe.governance.tasks import check_scope
-            scope_ok, violations = check_scope(actual, changeset["write_scope"], changeset["protected"])
-            if violations: scope_ds.append(Diagnostic("EPE-GATE-SCOPE", Severity.ERROR, "实际修改超出 ChangeSet 范围: " + ", ".join(violations)))
-        except (OSError, ValueError, TypeError, KeyError) as exc:
-            scope_ok = False
-            scope_ds.append(Diagnostic("EPE-SCOPE-BASELINE", Severity.ERROR, f"无法验证 ChangeSet 基线或范围: {exc}"))
     evidences, evidence_ds = load_evidence(root, config, task_id)
     required_checks, policy_ds = load_required_checks(root, config)
     checks_by_id = {check["id"]: check for check in required_checks}
+    extra_verif_paths = {
+        v.get("path") for eid in target_ids
+        if (ent := built.registry.get(eid)) is not None
+        for v in getattr(ent, "verification", [])
+        if isinstance(v, dict) and isinstance(v.get("path"), str)
+    }
+    defeasible_evidence: list[dict[str, Any]] = []
     for evidence in evidences:
-        evidence["validity"] = evidence_validity(root, config, evidence, checks_by_id.get(evidence.get("checker")))
+        req = checks_by_id.get(evidence.get("checker"))
+        evidence["validity"] = evidence_validity(root, config, evidence, req)
+        defeasible_evidence.append(assess_defeasible_validity(
+            root, config, evidence, req, snapshot=snap, target_entities=target_ids, extra_paths=extra_verif_paths,
+        ))
     evidence_ds += _check_evidence_audit(root, config, task_id, evidences)
     status, gate_ds = finalize_gate(task, design_ok, mapping_ok, arch_ok, evidences, scope_ok, required_checks)
     all_ds = tds + built.diagnostics + design_ds + pds + map_ds + gds + arch_ds + scope_ds + policy_ds + evidence_ds + gate_ds
@@ -1038,7 +1080,7 @@ def cmd_check(args) -> CommandResult:
     )
     if any(d.is_error for d in tds + gds + policy_ds + evidence_ds) or architecture_configuration_error:
         status = "error"
-    return _result("check", status, all_ds, {"task_id": task_id, "design_ok": design_ok, "mapping_ok": mapping_ok, "architecture_ok": arch_ok, "evidence": evidences}, [e["id"] for e in evidences])
+    return _result("check", status, all_ds, {"task_id": task_id, "design_ok": design_ok, "mapping_ok": mapping_ok, "architecture_ok": arch_ok, "risk_assessment": risk_info, "defeasible_evidence": defeasible_evidence, "evidence": evidences}, [e["id"] for e in evidences])
 
 
 def cmd_unsupported(args) -> CommandResult:

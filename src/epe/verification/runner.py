@@ -11,7 +11,7 @@ import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 from importlib.resources import files
 
 from epe.adapters.git import git_provenance
@@ -424,3 +424,217 @@ def evidence_validity(root: Path, config: dict[str, Any], evidence: dict[str, An
             return "stale"
     current = build_manifest(root, manifest_roots, tuple(config.get("exclude", []))).digest
     return "valid" if current == evidence.get("input_manifest", {}).get("digest") else "stale"
+
+
+def compute_assumption_slice(
+    snapshot: dict[str, Any] | None,
+    target_entities: list[str] | None,
+    manifest_entries: Iterable[tuple[str, str]],
+    config: dict[str, Any],
+    *,
+    extra_paths: Iterable[str] = (),
+) -> dict[str, Any]:
+    """Compute the sound ATMS assumption slice A(E0, G) within manifest_entries."""
+    manifest_paths = {p for p, _ in manifest_entries}
+    policy_paths = {
+        p for p in manifest_paths
+        if p == "engineering/epe.yaml"
+        or p.startswith("engineering/policies/")
+        or p == config.get("policies", {}).get("verification")
+        or p == config.get("policies", {}).get("architecture")
+    }
+    if snapshot is None or snapshot.get("complete") is not True:
+        return {"slice_complete": False, "assumptions": sorted(manifest_paths), "reason": "snapshot_unavailable"}
+    blind_spots = [
+        d for d in snapshot.get("diagnostics", [])
+        if isinstance(d, dict) and str(d.get("code", "")).startswith("EPE-AST-")
+    ]
+    if blind_spots:
+        return {"slice_complete": False, "assumptions": sorted(manifest_paths), "reason": "ast_blind_spot"}
+    targets = list(dict.fromkeys(target_entities or []))
+    if not targets:
+        return {"slice_complete": False, "assumptions": sorted(manifest_paths), "reason": "empty_targets"}
+    nodes = {
+        n.get("id"): n for n in snapshot.get("nodes", [])
+        if isinstance(n, dict) and isinstance(n.get("id"), str)
+    }
+    if any(eid not in nodes for eid in targets):
+        return {"slice_complete": False, "assumptions": sorted(manifest_paths), "reason": "missing_target_entity"}
+
+    edges = [e for e in snapshot.get("edges", []) if isinstance(e, dict)]
+    collected_nodes: set[str] = set(targets)
+    collected_paths: set[str] = set(policy_paths) | set(extra_paths)
+
+    def _add_node_path(nid: str) -> None:
+        node = nodes.get(nid)
+        if not isinstance(node, dict):
+            return
+        src = node.get("source")
+        if isinstance(src, dict) and isinstance(src.get("path"), str):
+            path = src["path"]
+            collected_paths.add(path)
+            src_nid = f"SRC-{path}"
+            if src_nid in nodes:
+                collected_nodes.add(src_nid)
+
+    structural_rels = {
+        "realizes", "conforms_to", "specifies", "constrained_by",
+        "verified_by", "evidenced_by", "contains",
+    }
+    frontier = list(targets)
+    visited_struct = set(targets)
+    while frontier:
+        cur = frontier.pop(0)
+        _add_node_path(cur)
+        for edge in edges:
+            if edge.get("from") == cur and edge.get("relation") in structural_rels:
+                nxt = edge.get("to")
+                if isinstance(nxt, str) and nxt in nodes and nxt not in visited_struct:
+                    visited_struct.add(nxt)
+                    collected_nodes.add(nxt)
+                    frontier.append(nxt)
+
+    module_roots = config.get("managed", {}).get("module_roots", {}) or {}
+    for nid in list(collected_nodes):
+        if nid in module_roots and isinstance(module_roots[nid], list):
+            for prefix in module_roots[nid]:
+                norm = str(prefix).rstrip("/")
+                for mp in manifest_paths:
+                    if mp == norm or mp.startswith(norm + "/"):
+                        collected_paths.add(mp)
+                        src_nid = f"SRC-{mp}"
+                        if src_nid in nodes:
+                            collected_nodes.add(src_nid)
+
+    for path in list(collected_paths):
+        src_nid = f"SRC-{path}"
+        if src_nid in nodes:
+            collected_nodes.add(src_nid)
+
+    dep_frontier = [nid for nid in collected_nodes if nodes.get(nid, {}).get("kind") in {"Source", "Module"}]
+    visited_deps = set(dep_frontier)
+    while dep_frontier:
+        cur = dep_frontier.pop(0)
+        _add_node_path(cur)
+        for edge in edges:
+            if edge.get("from") == cur and edge.get("relation") == "depends_on":
+                nxt = edge.get("to")
+                if isinstance(nxt, str) and nxt in nodes and nxt not in visited_deps:
+                    visited_deps.add(nxt)
+                    collected_nodes.add(nxt)
+                    dep_frontier.append(nxt)
+                    if nxt in module_roots and isinstance(module_roots[nxt], list):
+                        for prefix in module_roots[nxt]:
+                            norm = str(prefix).rstrip("/")
+                            for mp in manifest_paths:
+                                if mp == norm or mp.startswith(norm + "/"):
+                                    collected_paths.add(mp)
+
+    for edge in edges:
+        if edge.get("to") in collected_nodes and edge.get("relation") in {"verified_by", "conforms_to", "constrained_by"}:
+            frm = edge.get("from")
+            if isinstance(frm, str) and frm in nodes:
+                _add_node_path(frm)
+
+    assumptions = sorted(collected_paths & manifest_paths)
+    return {
+        "slice_complete": True,
+        "assumptions": assumptions,
+        "reason": None,
+    }
+
+
+def assess_defeasible_validity(
+    root: Path,
+    config: dict[str, Any],
+    evidence: dict[str, Any],
+    required_check: dict[str, Any] | None = None,
+    *,
+    snapshot: dict[str, Any] | None = None,
+    target_entities: list[str] | None = None,
+    extra_paths: Iterable[str] = (),
+    clock: ClockPort | None = None,
+) -> dict[str, Any]:
+    """Refine coarse validity into Pollock undercut vs. rebutted status over ATMS slices."""
+    coarse = evidence_validity(root, config, evidence, required_check, clock)
+    if coarse in {"invalid", "unknown"}:
+        return {
+            "coarse_validity": coarse,
+            "status": coarse,
+            "slice_status": coarse,
+            "defeater_kind": "artifact_corruption" if coarse == "invalid" else "unverified_provenance_or_env",
+            "slice_complete": False,
+            "defeated_assumptions": [],
+            "assumption_count": 0,
+            "manifest_count": 0,
+        }
+
+    manifest_roots = (
+        config.get("managed", {}).get("design_roots", [])
+        + config.get("managed", {}).get("code_roots", [])
+        + config.get("managed", {}).get("test_roots", [])
+        + config.get("managed", {}).get("contract_roots", [])
+        + ["engineering/epe.yaml", "engineering/policies"]
+    )
+    current_manifest = build_manifest(root, manifest_roots, tuple(config.get("exclude", [])))
+    old_map = {
+        e["path"]: e["sha256"]
+        for e in evidence.get("input_manifest", {}).get("entries", [])
+        if isinstance(e, dict) and isinstance(e.get("path"), str) and isinstance(e.get("sha256"), str)
+    }
+    curr_map = dict(current_manifest.entries)
+    changed_paths = sorted(p for p in old_map.keys() | curr_map.keys() if old_map.get(p) != curr_map.get(p))
+
+    provenance = evidence.get("provenance") if isinstance(evidence.get("provenance"), dict) else {}
+    policy_fp = provenance.get("verification_policy_sha256")
+    try:
+        policy_changed = _verification_policy_fingerprint(root, config) != policy_fp
+    except (OSError, ValueError, TypeError):
+        policy_changed = True
+    age_expired = (coarse == "stale") and (not policy_changed) and (not changed_paths) and (evidence.get("validity") != "stale")
+
+    targets = target_entities if target_entities is not None else evidence.get("target_entities")
+    slice_info = compute_assumption_slice(
+        snapshot,
+        list(targets) if isinstance(targets, (list, tuple)) else [],
+        current_manifest.entries,
+        config,
+        extra_paths=extra_paths,
+    )
+    defeated = sorted(set(changed_paths) & set(slice_info["assumptions"]))
+
+    if policy_changed or age_expired or changed_paths or evidence.get("validity") == "stale":
+        ws_status = "undercut"
+    elif evidence.get("result") != "passed":
+        ws_status = "rebutted"
+    else:
+        ws_status = "valid"
+
+    if policy_changed or age_expired or defeated or evidence.get("validity") == "stale":
+        slice_status = "undercut"
+    elif evidence.get("result") != "passed":
+        slice_status = "rebutted"
+    else:
+        slice_status = "valid"
+
+    if policy_changed:
+        defeater_kind = "policy_undercut"
+    elif age_expired:
+        defeater_kind = "temporal_undercut"
+    elif defeated or changed_paths or evidence.get("validity") == "stale":
+        defeater_kind = "assumption_undercut"
+    elif evidence.get("result") != "passed":
+        defeater_kind = "execution_rebuttal"
+    else:
+        defeater_kind = None
+
+    return {
+        "coarse_validity": coarse,
+        "status": ws_status,
+        "slice_status": slice_status,
+        "defeater_kind": defeater_kind,
+        "slice_complete": slice_info["slice_complete"],
+        "defeated_assumptions": defeated,
+        "assumption_count": len(slice_info["assumptions"]),
+        "manifest_count": len(current_manifest.entries),
+    }
