@@ -153,3 +153,25 @@ CLI 的 JSON 输出遵循 `engineering/schemas/command-result.schema.json`，退
 本项目没有将实现状态等同于方法效果验证。PRD 中的收益、召回率和成本指标仍需独立试点与验收记录。
 
 完整本地回归使用 `PYTHONPATH=src pytest -q -o addopts=''`；wheel 脱离源码树的安装验证、CI 运行和分支治理证据分别见[发布回归记录](reports/acceptance/wheel-regression-20261123.md)、[远程 CI 复核](reports/acceptance/remote-ci-20261123.md)和[远程治理复核](reports/acceptance/remote-governance-20261123.md)。测试和 fixture 只证明记录的本地场景，不替代真实宿主权限、独立影响标注集或长期试点。
+
+## 论文与引用
+
+BTAE 的方法设计与其 EPE 参考实现在下列预印本中描述：
+
+> Zhengshuai Yang, Changyun Li. *BTAE: Bottom-Up Traceable Agentic Engineering via Deterministic Knowledge Graphs and Four-Dimensional Epistemic Governance.* arXiv:2611.40640 [cs.SE], 2026. <https://arxiv.org/abs/2611.40640>
+
+```bibtex
+@misc{yang2026btae,
+  title  = {BTAE: Bottom-Up Traceable Agentic Engineering via Deterministic
+            Knowledge Graphs and Four-Dimensional Epistemic Governance},
+  author = {Yang, Zhengshuai and Li, Changyun},
+  year   = {2026},
+  eprint = {2611.40640},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.SE},
+  doi    = {10.48550/arXiv.2611.40640},
+  url    = {https://arxiv.org/abs/2611.40640}
+}
+```
+
+论文中的重建耗时、错误接受率、上下文压缩率等指标属于预印本作者报告的实验结果，本仓库未独立复现，不能作为该方法有效性的已验证结论。
