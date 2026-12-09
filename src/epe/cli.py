@@ -344,12 +344,11 @@ def cmd_task_classify(args) -> CommandResult:
     built = _load_registry(root, config)
     snap, _ = load_graph(root, config)
     determined_blast = 0
+    graph_incomplete = snap is None
     if snap is not None:
         imp = analyze_impact(snap, list(task.target_entities), budget=500)
         determined_blast = sum(1 for item in imp["impacts"] if item.get("classification") == "determined")
         graph_incomplete = bool(imp.get("incomplete"))
-    else:
-        graph_incomplete = False
     risk_info = derive_risk_floor(
         task, built.registry, config,
         determined_blast_radius=determined_blast,
@@ -1067,9 +1066,11 @@ def cmd_check(args) -> CommandResult:
     defeasible_evidence: list[dict[str, Any]] = []
     for evidence in evidences:
         req = checks_by_id.get(evidence.get("checker"))
+        prior_validity = evidence.get("validity")
         evidence["validity"] = evidence_validity(root, config, evidence, req)
         defeasible_evidence.append(assess_defeasible_validity(
-            root, config, evidence, req, snapshot=snap, target_entities=target_ids, extra_paths=extra_verif_paths,
+            root, config, evidence, req, snapshot=snap, target_entities=target_ids,
+            extra_paths=extra_verif_paths, prior_validity=prior_validity,
         ))
     evidence_ds += _check_evidence_audit(root, config, task_id, evidences)
     status, gate_ds = finalize_gate(task, design_ok, mapping_ok, arch_ok, evidences, scope_ok, required_checks)

@@ -554,8 +554,15 @@ def assess_defeasible_validity(
     target_entities: list[str] | None = None,
     extra_paths: Iterable[str] = (),
     clock: ClockPort | None = None,
+    prior_validity: str | None = None,
 ) -> dict[str, Any]:
-    """Refine coarse validity into Pollock undercut vs. rebutted status over ATMS slices."""
+    """Refine coarse validity into Pollock undercut vs. rebutted status over ATMS slices.
+
+    ``prior_validity`` is the validity the durable record carried before the
+    caller recomputed it; it distinguishes a record that went stale at run time
+    from one that merely aged out. Callers that mutate ``evidence["validity"]``
+    MUST pass the old value.
+    """
     coarse = evidence_validity(root, config, evidence, required_check, clock)
     if coarse in {"invalid", "unknown"}:
         return {
@@ -591,7 +598,8 @@ def assess_defeasible_validity(
         policy_changed = _verification_policy_fingerprint(root, config) != policy_fp
     except (OSError, ValueError, TypeError):
         policy_changed = True
-    age_expired = (coarse == "stale") and (not policy_changed) and (not changed_paths) and (evidence.get("validity") != "stale")
+    record_stale = prior_validity == "stale"
+    age_expired = coarse == "stale" and not policy_changed and not changed_paths and not record_stale
 
     targets = target_entities if target_entities is not None else evidence.get("target_entities")
     slice_info = compute_assumption_slice(
@@ -603,14 +611,14 @@ def assess_defeasible_validity(
     )
     defeated = sorted(set(changed_paths) & set(slice_info["assumptions"]))
 
-    if policy_changed or age_expired or changed_paths or evidence.get("validity") == "stale":
+    if coarse == "stale":
         ws_status = "undercut"
     elif evidence.get("result") != "passed":
         ws_status = "rebutted"
     else:
         ws_status = "valid"
 
-    if policy_changed or age_expired or defeated or evidence.get("validity") == "stale":
+    if policy_changed or age_expired or defeated or record_stale:
         slice_status = "undercut"
     elif evidence.get("result") != "passed":
         slice_status = "rebutted"
@@ -621,7 +629,7 @@ def assess_defeasible_validity(
         defeater_kind = "policy_undercut"
     elif age_expired:
         defeater_kind = "temporal_undercut"
-    elif defeated or changed_paths or evidence.get("validity") == "stale":
+    elif defeated or changed_paths or record_stale:
         defeater_kind = "assumption_undercut"
     elif evidence.get("result") != "passed":
         defeater_kind = "execution_rebuttal"

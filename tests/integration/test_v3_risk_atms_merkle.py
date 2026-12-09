@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -19,7 +18,6 @@ from epe.core.fingerprint import (
     verify_merkle_proof,
 )
 from epe.core.models import Task
-from epe.core.registry import build_registry
 from epe.governance.risk import derive_risk_floor, effective_protected_paths
 from epe.graph.builder import build_graph, build_graph_incremental, gc_generations, load_graph
 from epe.parsers.python import parse_python_tree
@@ -162,7 +160,6 @@ def test_risk_floor_and_effective_protected_paths_block_downgrade(tmp_path):
     assert _run_cli(tmp_path, "changeset", "create", "--file", "change.yaml")[0] == 0
     assert _run_cli(tmp_path, "changeset", "transition", "CHANGE-DOWNGRADE", "activate")[0] == 0
     assert _run_cli(tmp_path, "graph", "build")[0] == 0
-    env = dict(os.environ, PYTHONPATH=str(tmp_path / "src"))
     # Mutate a config-protected policy path even though changeset.protected == []
     (tmp_path / "engineering/policies/extra.yaml").write_text("dummy: 1\n", encoding="utf-8")
     code, checked = _run_cli(tmp_path, "check", "--task", "TASK-DOWNGRADE")
@@ -271,6 +268,17 @@ def test_atms_assumption_slice_undercut_vs_rebutted_and_blind_spot(tmp_path):
     assert d_leaf["status"] == "undercut"
     assert d_leaf["slice_status"] == "valid"
     assert d_leaf["defeated_assumptions"] == []
+
+    # The CLI overwrites evidence["validity"] with the coarse result before
+    # calling; that must not defeat the slice for a change outside it.
+    d_cli_state = assess_defeasible_validity(
+        tmp_path, cfg, dict(ev, validity="stale"), req, snapshot=snap,
+        target_entities=["CLASS-CORE-001"], extra_paths=["tests/test_core.py"],
+        prior_validity="valid",
+    )
+    assert d_cli_state["status"] == "undercut"
+    assert d_cli_state["slice_status"] == "valid"
+    assert d_cli_state["defeated_assumptions"] == []
     leaf.write_text(orig_leaf, encoding="utf-8")
 
     # 3. Upstream dependency edit (src/pkg/core/util.py) -> both workspace and ATMS slice undercut!
@@ -293,6 +301,44 @@ def test_atms_assumption_slice_undercut_vs_rebutted_and_blind_spot(tmp_path):
     )
     assert d_reb["status"] == "rebutted" and d_reb["slice_status"] == "rebutted"
     assert d_reb["defeater_kind"] == "execution_rebuttal"
+
+    # 4b. Aged-out record with unchanged inputs -> temporal undercut
+    class _FutureClock:
+        def now_utc(self) -> str:
+            return "2099-01-01T00:00:00Z"
+
+        def monotonic(self) -> float:
+            return 0.0
+
+    d_age = assess_defeasible_validity(
+        tmp_path, cfg, ev, {**req, "max_age_seconds": 60}, snapshot=snap,
+        target_entities=["CLASS-CORE-001"], extra_paths=["tests/test_core.py"],
+        clock=_FutureClock(), prior_validity=ev.get("validity"),
+    )
+    assert d_age["status"] == "undercut"
+    assert d_age["slice_status"] == "undercut"
+    assert d_age["defeater_kind"] == "temporal_undercut"
+
+    # 4c. Record already stale at creation -> cannot attest the slice
+    d_stale = assess_defeasible_validity(
+        tmp_path, cfg, dict(ev, validity="stale"), req, snapshot=snap,
+        target_entities=["CLASS-CORE-001"], extra_paths=["tests/test_core.py"],
+        prior_validity="stale",
+    )
+    assert d_stale["status"] == "undercut" and d_stale["slice_status"] == "undercut"
+    assert d_stale["defeater_kind"] == "assumption_undercut"
+
+    # 4d. Verification policy edit -> policy undercut
+    policy_path = tmp_path / "engineering/policies/verification.yaml"
+    original_policy = policy_path.read_text(encoding="utf-8")
+    policy_path.write_text(original_policy + "# policy change\n", encoding="utf-8")
+    d_pol = assess_defeasible_validity(
+        tmp_path, cfg, ev, req, snapshot=snap,
+        target_entities=["CLASS-CORE-001"], extra_paths=["tests/test_core.py"],
+        prior_validity=ev.get("validity"),
+    )
+    assert d_pol["status"] == "undercut" and d_pol["defeater_kind"] == "policy_undercut"
+    policy_path.write_text(original_policy, encoding="utf-8")
 
     # 5. Dynamic import blind spot -> slice_complete=False fails closed to full manifest
     leaf.write_text("import importlib\nimportlib.import_module('json')\n", encoding="utf-8")
