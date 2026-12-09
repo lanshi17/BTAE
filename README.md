@@ -1,41 +1,43 @@
 # BTAE / EPE
 
-本仓库包含 BTAE（Bottom-Up Traceable Agentic Engineering）的本地工程协议引擎 MVP。实现位于 `src/epe/`，权威设计和规格位于 `docs/`，机器约束位于 `engineering/`。
+[English](README.md) | [简体中文](README.zh-CN.md)
 
-## 项目定位
+This repository contains the MVP of the local Engineering Protocol Engine for BTAE (Bottom-Up Traceable Agentic Engineering). The implementation lives in `src/epe/`, the authoritative design and specifications in `docs/`, and the machine-readable constraints in `engineering/`.
 
-BTAE 是一套让 AI Agent 按设计、契约、范围和证据持续演进软件的工程方法；EPE 是它的本地协议引擎。BTAE 负责定义如何组织工程知识、如何建立双向追溯、如何区分未知与通过、如何治理变更；EPE 负责把这些约束落到实体注册、解析、依赖图、架构检查、验证运行器、Evidence 和完成门禁。
+## Project Positioning
 
-这个仓库的实际用途，是在个人或团队使用 Coding Agent 连续修改代码时，回答四个维护问题：
+BTAE is an engineering method that lets AI agents evolve software under design, contract, scope, and evidence; EPE is its local protocol engine. BTAE defines how to organize engineering knowledge, how to establish bidirectional traceability, how to distinguish unknown from passed, and how to govern changes. EPE turns those constraints into entity registration, parsing, dependency graphs, architecture checks, a verification runner, Evidence, and completion gates.
 
-- 这次修改依据哪个需求、设计或契约？
-- 它影响哪些模块、类、接口、测试和范围？
-- 当前架构、映射和验证事实是否仍与设计一致？
-- “完成”是否有针对当前输入、版本和环境的可追溯证据？
+In practice, the repository answers four maintenance questions when an individual or a team uses coding agents to modify code continuously:
 
-它适合希望逐步纳管的单仓库、Python 优先项目。它不是自动生成业务代码的平台，也不把 Agent 自述、测试数量或本地 CLI 当作审批、宿主隔离或方法收益的证明。完整定位、典型场景、能力矩阵和边界见[项目定位与使用说明](docs/architecture/project-positioning.md)。
+- Which requirement, design, or contract does this change rely on?
+- Which modules, classes, interfaces, tests, and scopes does it affect?
+- Are the current architecture, mappings, and verification facts still consistent with the design?
+- Is "done" backed by traceable evidence for the current inputs, versions, and environment?
 
-## 架构概览
+It fits single-repository, Python-first projects that want to adopt these controls incrementally. It is not a platform that generates business code automatically, and it does not treat agent self-reports, test counts, or the local CLI as proof of approval, host isolation, or method benefit. See [Project positioning and usage](docs/architecture/project-positioning.md) for the full positioning, typical scenarios, capability matrix, and boundaries.
 
-下图展示 BTAE / EPE 的目标架构，包括七层工程责任、治理平面、工程知识图谱和逻辑模块。它是设计草案，不代表所有目标能力或宿主集成均已实现；七层也不规定瀑布式执行顺序。
+## Architecture Overview
 
-![BTAE / EPE 目标架构](docs/architecture/figures/btae-target-architecture.svg)
+The figure shows the target architecture of BTAE / EPE: the seven engineering responsibility layers, the governance plane, the engineering knowledge graph, and the logical modules. It is a design draft and does not mean that every target capability or host integration is implemented; the seven layers do not impose a waterfall execution order.
 
-可下载 [可编辑的 draw.io 图](docs/architecture/figures/btae-target-architecture.drawio)或 [PDF 版本](docs/architecture/figures/btae-target-architecture.pdf)。架构的设计依据和模块边界分别见[总体架构](docs/architecture/overview.md)和[模块与依赖边界](docs/architecture/boundaries.md)。
+![BTAE / EPE target architecture](docs/architecture/figures/btae-target-architecture.svg)
 
-本地回归记录见[2026-11-23 本地复核](reports/acceptance/local-regression-20261123.md)，远程执行记录见[2026-11-23 GitHub Actions 复核](reports/acceptance/remote-ci-20261123.md)，分支治理记录见[2026-11-23 远程分支治理复核](reports/acceptance/remote-governance-20261123.md)，逐包边界见[本地 MVP 完成审计](reports/acceptance/local-mvp-completion-audit-20261122.md)。当前代码基线的本地与 GitHub Actions 检查均已通过；`master` 已配置保护规则，真实 Hermes 权限仍未验证。
+Download the [editable draw.io diagram](docs/architecture/figures/btae-target-architecture.drawio) or the [PDF version](docs/architecture/figures/btae-target-architecture.pdf). The design rationale and the module boundaries are in [Architecture overview](docs/architecture/overview.md) and [Modules and dependency boundaries](docs/architecture/boundaries.md).
 
-## Coding Agent 入口
+The local regression record is the [2026-11-23 local review](reports/acceptance/local-regression-20261123.md), the remote execution record is the [2026-11-23 GitHub Actions review](reports/acceptance/remote-ci-20261123.md), the branch governance record is the [2026-11-23 remote branch governance review](reports/acceptance/remote-governance-20261123.md), and the per-package boundaries are in the [Local MVP completion audit](reports/acceptance/local-mvp-completion-audit-20261122.md). The current code baseline passes both local and GitHub Actions checks; `master` has protection rules configured, while real Hermes permissions remain unverified.
 
-仓库提供 [BTAE Coding Agent Skill](skills/btae-coding-agent/SKILL.md) 和只读 `btae` stdio MCP 入口。MCP 提供 `btae_project_context`、`btae_design_plan`、`btae_validate_project` 以及章程、规格、架构和 Workflow 资源，让 coding agent 在修改代码前先装配 BTAE 上下文并形成草案追溯计划。配置示例与边界见 [MCP 集成说明](docs/integrations/btae-coding-agent.md)；这些入口不授予审批、写入隔离或宿主权限。
+## Coding Agent Entry Points
 
-## 本地运行
+The repository ships the [BTAE Coding Agent Skill](skills/btae-coding-agent/SKILL.md) and a read-only `btae` stdio MCP entry point. The MCP exposes `btae_project_context`, `btae_design_plan`, `btae_validate_project`, plus constitution, specification, architecture, and workflow resources, so a coding agent assembles BTAE context and drafts a traceable plan before modifying code. Configuration examples and boundaries are in the [MCP integration guide](docs/integrations/btae-coding-agent.md); these entry points grant no approval, write isolation, or host permissions.
 
-MVP 上手和故障恢复步骤见 [使用指南](docs/standards/user-guide-mvp.md) 与 [恢复手册](docs/standards/runbook-recovery.md)。
+## Local Usage
 
-### 安装
+For MVP onboarding and failure recovery, see the [User guide](docs/standards/user-guide-mvp.md) and the [Recovery runbook](docs/standards/runbook-recovery.md).
 
-推荐在仓库目录创建虚拟环境，避免修改系统 Python：
+### Installation
+
+Create a virtual environment in the repository directory so the system Python stays untouched:
 
 ```bash
 cd /mnt/data/Projects/Systems/01_btae
@@ -44,52 +46,52 @@ python3 -m venv .venv
 python -m pip install -e '.[test]'
 ```
 
-安装后可直接使用 `epe` 和 `btae-mcp` 命令。只需要运行 CLI 时也可以跳过安装，使用下面的 `PYTHONPATH=src` 方式。
+Installation makes the `epe` and `btae-mcp` commands available. If you only need the CLI, you can skip installation and use the `PYTHONPATH=src` form below.
 
-### 快速安装 Skill
+### Quick Skill Installation
 
-如果只想快速安装 Skill，可直接运行：
+To install only the Skill:
 
 ```bash
 npx skills add lanshi17/BTAE --skill btae-coding-agent -g -y
 ```
 
-安装到当前项目而不是用户目录时，去掉 `-g`：
+To install into the current project rather than the user directory, drop `-g`:
 
 ```bash
 npx skills add lanshi17/BTAE --skill btae-coding-agent -y
 ```
 
-从本地工作树安装（适合修改 Skill 后测试）：
+To install from the local working tree (useful after editing the Skill):
 
 ```bash
 npx skills add . --skill btae-coding-agent -g -y
 ```
 
-### 启动 BTAE MCP
+### Starting the BTAE MCP
 
-安装后的 stdio MCP 服务：
+The installed stdio MCP service:
 
 ```bash
 cd /mnt/data/Projects/Systems/01_btae
 BTAE_ROOT="$PWD" .venv/bin/btae-mcp
 ```
 
-源码树无需安装时：
+From the source tree, without installation:
 
 ```bash
 cd /mnt/data/Projects/Systems/01_btae
 BTAE_ROOT="$PWD" python3 mcp/btae_server.py
 ```
 
-MCP 服务通过 stdin/stdout 使用 JSON-RPC；启动后由 MCP 客户端发送 `initialize`。快速烟测：
+The MCP service speaks JSON-RPC over stdin/stdout; the MCP client sends `initialize` after startup. Quick smoke test:
 
 ```bash
 printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}' \
   | BTAE_ROOT="$PWD" .venv/bin/btae-mcp
 ```
 
-要让 Codex 自动发现 Skill，将仓库 Skill 链接到用户 Skill 目录（已存在时保留原目录并手工合并）：
+To let Codex discover the Skill automatically, link the repository Skill into the user Skill directory (keep and merge manually if the directory already exists):
 
 ```bash
 codex_home="${CODEX_HOME:-$HOME/.codex}"
@@ -97,7 +99,7 @@ mkdir -p "$codex_home/skills"
 ln -s "$PWD/skills/btae-coding-agent" "$codex_home/skills/btae-coding-agent"
 ```
 
-然后将下面的 MCP 配置加入 `~/.codex/config.toml`，把路径替换为实际仓库目录：
+Then add the following MCP configuration to `~/.codex/config.toml`, replacing the paths with the real repository directory:
 
 ```toml
 [mcp_servers.btae]
@@ -107,9 +109,9 @@ args = []
 env = { BTAE_ROOT = "/absolute/path/to/01_btae" }
 ```
 
-客户端启动后先调用 `btae_project_context`，再调用 `btae_design_plan`；实现完成前调用 `btae_validate_project`。完整工具、资源和权限边界见 [MCP 集成说明](docs/integrations/btae-coding-agent.md)。
+On startup the client calls `btae_project_context`, then `btae_design_plan`, and calls `btae_validate_project` before implementation completes. Full tools, resources, and permission boundaries are in the [MCP integration guide](docs/integrations/btae-coding-agent.md).
 
-无需安装到系统环境时可使用 `PYTHONPATH=src`：
+Without installing into the system environment, use `PYTHONPATH=src`:
 
 ```bash
 PYTHONPATH=src python -m epe.cli --format json init
@@ -122,41 +124,41 @@ PYTHONPATH=src python -m epe.cli --format json audit verify
 PYTHONPATH=src pytest -q
 ```
 
-任务已关联 ChangeSet 后，可填写 `engineering/templates/changeset.yaml` 并运行 `epe changeset create --file PATH` 登记当前范围基线。完成检查会比较基线后的新增、修改和删除；审计目录、缓存、虚拟环境和报告不在比较范围内，具体边界见 [治理模块设计](docs/modules/governance/README.md)。
+Once a task is linked to a ChangeSet, fill in `engineering/templates/changeset.yaml` and run `epe changeset create --file PATH` to register the current scope baseline. The completion check compares additions, modifications, and deletions after the baseline; audit directories, caches, virtual environments, and reports are outside the comparison — see [Governance module design](docs/modules/governance/README.md) for the exact boundary.
 
-多 Agent 开始修改前可运行 `epe changeset conflicts` 查询 planned/active ChangeSet 的潜在范围重叠；该命令只报告保守候选，不提供锁或宿主隔离。
+Before multiple agents start editing, run `epe changeset conflicts` to query potential scope overlap across planned/active ChangeSets; the command only reports conservative candidates and provides no locking or host isolation.
 
-遵守 EPE 协议的参与者可用 `epe changeset lease acquire|renew|release|inspect` 管理短期本地租约；租约过期可恢复，但不构成操作系统或宿主写入隔离。
+Participants following the EPE protocol can manage short-lived local leases with `epe changeset lease acquire|renew|release|inspect`; expired leases can be recovered, but they do not constitute OS-level or host write isolation.
 
-`epe graph path` 在新鲜图快照上返回带原始边证据的最短路径；`--direction`、`--relation` 和 `--budget` 控制搜索范围。路径中的推断、低置信度或未知来源会标记为 `candidate`，找不到路径不等于证明工程中不存在依赖。
+`epe graph path` returns the shortest path with original edge evidence over a fresh graph snapshot; `--direction`, `--relation`, and `--budget` bound the search. Inferred, low-confidence, or unknown-origin paths are marked `candidate`; a missing path does not prove that no dependency exists in the project.
 
-缺少设计时可运行 `epe design create CLASS-001`（或其他已支持实体前缀）生成草案模板；命令不会覆盖已有文件。契约设计使用 `CONTRACT-` 前缀和 YAML Schema 字段，审批必须使用配置的受信 SSH 公钥签名。
+When a design is missing, run `epe design create CLASS-001` (or another supported entity prefix) to generate a draft template; the command never overwrites existing files. Contract designs use the `CONTRACT-` prefix and YAML Schema fields, and approvals must be signed with a configured trusted SSH public key.
 
-任务可用 `epe task transition TASK-001 activate|complete|abort` 进行受约束的生命周期迁移；bugfix/refactor/exploration 分别需要复现、基线或假设字段。完成时系统重新执行只读综合门禁，不接受调用者自报通过结果。
+Tasks transition under constraints with `epe task transition TASK-001 activate|complete|abort`; bugfix/refactor/exploration require reproduction, baseline, or hypothesis fields respectively. On completion the system re-runs the read-only composite gate and does not accept caller-reported pass results.
 
-审批导入会追加本地 hash-chain 审计事件，可用 `epe audit verify` 检查；这能发现篡改但不替代远程不可变审计或宿主权限保护。
+Approval import appends local hash-chain audit events, checkable with `epe audit verify`; this detects tampering but does not replace remote immutable auditing or host permission protection.
 
-可用 `epe policy validate` 在运行任务前统一检查架构、验证和 Workflow 配置。
+Use `epe policy validate` to check architecture, verification, and workflow configuration before running a task.
 
-架构策略的 `exceptions` 只能引用注册快照中 `design_status: approved` 且仍在复查期限内的 `ADR-*` 实体，并同时匹配规则 ID 与当前依赖边的 `from`/`to` 范围。范围未命中的例外不会出现在 `exceptions_applied`，原规则继续生效；ADR 状态、复查时间或策略结构无效时命令返回 `error`。`epe architecture diff` 会在 `expected_architecture` 中保留同一份应用记录。
+Architecture policy `exceptions` may only reference `ADR-*` entities that are `design_status: approved` in the registered snapshot and still within their review deadline, and must match both the rule ID and the `from`/`to` scope of the current dependency edge. Exceptions that miss the scope do not appear in `exceptions_applied`, and the original rule stays in force; if the ADR status, review deadline, or policy structure is invalid, the command returns `error`. `epe architecture diff` keeps the same application record in `expected_architecture`.
 
-也可以在虚拟环境中执行 `pip install -e .`，随后直接使用 `epe` 命令。`epe init` 只创建缺失的治理配置，发现内容冲突会在写入前返回 `blocked`，不会覆盖既有文件。
+You can also run `pip install -e .` inside the virtual environment and then use the `epe` command directly. `epe init` only creates missing governance configuration and returns `blocked` before writing when content conflicts, never overwriting existing files.
 
-运行时策略 Schema 已随 wheel 包发布，因此安装后的 `epe policy validate` 不依赖当前源码仓库的 `engineering/schemas` 目录。
+Runtime policy schemas ship with the wheel, so an installed `epe policy validate` does not depend on the `engineering/schemas` directory of the current source repository.
 
-当前 MVP 支持实体/关系解析、Python AST 与映射、基础依赖图、架构校验、任务登记、ChangeSet 基线、设计生成/契约校验、签名审批、授权检查运行、Evidence 新鲜度和综合 `check`；同时提供基于图的可解释 `impact analyze`、增量计划和带失效缓存的无外部语义服务 C0–C2 `context resolve`。Hermes ACP 目前仅提供受限探索会话：普通请求单线程读取响应，可接收流式 `session/update`、创建空 MCP 子会话并在已登记的父/子会话间路由请求，关闭会话会唤醒等待者；bridge transport 还支持 nonce 绑定的 SSH capability attestation，但真实 Hermes ACP 不自动提供该证明。这些能力不授予宿主身份、写入隔离、工具权限或 EPE 操作能力。尚未配置宿主文件系统隔离。
+The current MVP supports entity/relation parsing, Python AST and mappings, basic dependency graphs, architecture validation, task registration, ChangeSet baselines, design generation and contract validation, signed approvals, authorized check execution, Evidence freshness, and composite `check`. It also provides graph-based explainable `impact analyze`, incremental plans, and C0–C2 `context resolve` with invalidation caching and no external semantic service. Hermes ACP currently provides only restricted exploration sessions: ordinary requests are read in a single thread, streaming `session/update` can be received, empty MCP child sessions can be created and requests routed between registered parent/child sessions, and closing a session wakes waiters; the bridge transport also supports nonce-bound SSH capability attestation, but real Hermes ACP does not provide that proof automatically. These capabilities grant no host identity, write isolation, tool permissions, or EPE operations. No host filesystem isolation is configured yet.
 
-能力状态和边界见[宿主能力矩阵](docs/modules/adapters/host-capability-matrix.md)。`local-cli` 只接受只读 `verify` 请求；Hermes bridge 必须显式提供 argv 并完成 capability handshake，未受签名证明的声明保持 `handshaken-untrusted`。ACP 仅提供 POSIX 下的受限会话传输，真实宿主身份、工具权限、写入隔离、跨平台语义和远程不可变审计仍未完成。
+Capability status and boundaries are in the [Host capability matrix](docs/modules/adapters/host-capability-matrix.md). `local-cli` accepts only read-only `verify` requests; the Hermes bridge must explicitly provide argv and complete the capability handshake, and declarations without signed proof stay `handshaken-untrusted`. ACP provides only restricted session transport under POSIX; real host identity, tool permissions, write isolation, cross-platform semantics, and remote immutable auditing remain incomplete.
 
-CLI 的 JSON 输出遵循 `engineering/schemas/command-result.schema.json`，退出码为：0 成功、1 门禁阻断、2 参数/配置错误、3 执行或存储故障、4 未支持命令、5 写入冲突。
+CLI JSON output follows `engineering/schemas/command-result.schema.json`, with exit codes: 0 success, 1 gate blocked, 2 argument/configuration error, 3 execution or storage failure, 4 unsupported command, 5 write conflict.
 
-本项目没有将实现状态等同于方法效果验证。PRD 中的收益、召回率和成本指标仍需独立试点与验收记录。
+The project does not equate implementation status with validated method effectiveness. The benefit, recall, and cost metrics in the PRD still require independent pilots and acceptance records.
 
-完整本地回归使用 `PYTHONPATH=src pytest -q -o addopts=''`；wheel 脱离源码树的安装验证、CI 运行和分支治理证据分别见[发布回归记录](reports/acceptance/wheel-regression-20261123.md)、[远程 CI 复核](reports/acceptance/remote-ci-20261123.md)和[远程治理复核](reports/acceptance/remote-governance-20261123.md)。测试和 fixture 只证明记录的本地场景，不替代真实宿主权限、独立影响标注集或长期试点。
+The full local regression is `PYTHONPATH=src pytest -q -o addopts=''`; the wheel installation outside the source tree, the CI run, and the branch governance evidence are recorded in the [Release regression record](reports/acceptance/wheel-regression-20261123.md), the [Remote CI review](reports/acceptance/remote-ci-20261123.md), and the [Remote governance review](reports/acceptance/remote-governance-20261123.md). Tests and fixtures prove only the recorded local scenarios and do not replace real host permissions, independent impact-labeled sets, or long-term pilots.
 
-## 论文与引用
+## Paper and Citation
 
-BTAE 的方法设计与其 EPE 参考实现在下列预印本中描述：
+The BTAE method design and its EPE reference implementation are described in the following preprint:
 
 > Zhengshuai Yang, Changyun Li. *BTAE: Bottom-Up Traceable Agentic Engineering via Deterministic Knowledge Graphs and Four-Dimensional Epistemic Governance.* arXiv:2611.40640 [cs.SE], 2026. <https://arxiv.org/abs/2611.40640>
 
@@ -174,4 +176,4 @@ BTAE 的方法设计与其 EPE 参考实现在下列预印本中描述：
 }
 ```
 
-论文给出 BTAE 的方法形式化、四维认知状态与治理门禁的健全性论证，以及完整的可复现实验证据；本仓库是该论文描述的 EPE 参考实现。
+The paper formalizes BTAE's methodology, its four-dimensional epistemic state, and a soundness argument for the governance gates, and reports reproducible experimental evidence; this repository is the EPE reference implementation described in the paper.
