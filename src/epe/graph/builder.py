@@ -12,9 +12,9 @@ from typing import Any, Iterable
 
 from epe.adapters.storage import atomic_write_json, acquire_write_lock, WriteConflict
 from epe.core.diagnostics import Diagnostic, Severity
-from epe.core.fingerprint import sha256_json, build_manifest
+from epe.core.fingerprint import sha256_json, build_manifest, build_manifest_cached, seed_manifest_cache
 from epe.core.json_codec import strict_json_loads
-from epe.core.models import Relation
+from epe.core.models import InputManifest, Relation
 from epe.core.registry import Registry
 from epe.parsers.python import CodeParseResult, SymbolRecord, ImportFact, parse_python, parse_python_tree
 
@@ -30,12 +30,24 @@ def _source_node(path: str) -> str:
     return f"SRC-{path}"
 
 
-def graph_manifest(root: Path, config: dict[str, Any]):
+def graph_manifest(root: Path, config: dict[str, Any], *, use_cache: bool = False):
     managed = config.get("managed", {})
     roots = (managed.get("design_roots", []) + managed.get("code_roots", [])
              + managed.get("test_roots", []) + managed.get("contract_roots", [])
              + ["engineering/epe.yaml"])
+    if use_cache:
+        derived = root / config.get("storage", {}).get("derived", ".engineering")
+        return build_manifest_cached(
+            root,
+            roots,
+            tuple(config.get("exclude", [])),
+            cache_path=derived / "manifest_stat_cache.json",
+        )
     return build_manifest(root, roots, tuple(config.get("exclude", [])))
+
+
+def graph_manifest_cached(root: Path, config: dict[str, Any]):
+    return graph_manifest(root, config, use_cache=True)
 
 
 def _module_names(code_results: list[CodeParseResult], roots: list[str]) -> tuple[dict[str, list[str]], set[str]]:
@@ -118,7 +130,14 @@ def _aggregate_module_dependencies(registry: Registry, code_results: list[CodePa
     return aggregated, diagnostics, "partial" if diagnostics else "configured"
 
 
-def build_graph(root: Path, registry: Registry, code_results: Iterable[CodeParseResult], config: dict[str, Any]) -> GraphBuildResult:
+def build_graph(
+    root: Path,
+    registry: Registry,
+    code_results: Iterable[CodeParseResult],
+    config: dict[str, Any],
+    *,
+    precomputed_manifest: InputManifest | None = None,
+) -> GraphBuildResult:
     diagnostics: list[Diagnostic] = []
     if registry is None:
         return GraphBuildResult(None, [Diagnostic("EPE-GRAPH-REGISTRY", Severity.ERROR, "注册快照不可用")], False)
@@ -180,7 +199,7 @@ def build_graph(root: Path, registry: Registry, code_results: Iterable[CodeParse
     nodes = sorted({n["id"]: n for n in nodes}.values(), key=lambda n: n["id"])
     edges = sorted(dedup.values(), key=lambda e: (e["from"], e["to"], e["relation"], sha256_json(e)))
     try:
-        manifest = graph_manifest(root, config)
+        manifest = precomputed_manifest if precomputed_manifest is not None else graph_manifest(root, config)
     except (OSError, ValueError) as exc:
         diagnostics.append(Diagnostic("EPE-GRAPH-MANIFEST", Severity.ERROR, f"无法读取构图输入清单: {exc}"))
         return GraphBuildResult(None, diagnostics, False)
@@ -189,7 +208,7 @@ def build_graph(root: Path, registry: Registry, code_results: Iterable[CodeParse
     if len(actual) != len(code_results) or actual != expected or any(not r.complete for r in code_results):
         diagnostics.append(Diagnostic("EPE-GRAPH-FACTS", Severity.ERROR, "解析事实不完整或与输入清单不一致"))
     try:
-        current_manifest = graph_manifest(root, config)
+        current_manifest = graph_manifest(root, config, use_cache=(precomputed_manifest is not None))
     except (OSError, ValueError) as exc:
         diagnostics.append(Diagnostic("EPE-GRAPH-MANIFEST", Severity.ERROR, f"无法复核构图输入清单: {exc}"))
         return GraphBuildResult(None, diagnostics, False)
@@ -230,6 +249,8 @@ def build_graph(root: Path, registry: Registry, code_results: Iterable[CodeParse
             atomic_write_json(derived / "entities.json", registry.to_dict())
             atomic_write_json(derived / "graph.json", content)
             atomic_write_json(derived / "current.json", {"schema_version": 1, "generation": generation, "content_digest": content["content_digest"]})
+            if precomputed_manifest is None:
+                seed_manifest_cache(root, manifest, derived / "manifest_stat_cache.json")
     except WriteConflict as exc:
         diagnostics.append(Diagnostic("EPE-WRITE-CONFLICT", Severity.ERROR, str(exc), path=str(derived)))
         return GraphBuildResult(content, diagnostics, False)
@@ -298,7 +319,8 @@ def build_graph_incremental(root: Path, registry: Registry, previous: dict[str, 
             raise ValueError("missing or incompatible snapshot")
         old, facts = _validated_previous(previous, config)
         try:
-            current = dict(graph_manifest(root, config).entries)
+            current_manifest = graph_manifest(root, config, use_cache=True)
+            current = dict(current_manifest.entries)
         except (OSError, ValueError) as exc:
             return GraphBuildResult(None, [Diagnostic("EPE-GRAPH-MANIFEST", Severity.ERROR, f"无法读取增量构图输入清单: {exc}")], False)
         changed = {path for path in old.keys() | current.keys() if old.get(path) != current.get(path)}
@@ -314,7 +336,7 @@ def build_graph_incremental(root: Path, registry: Registry, previous: dict[str, 
                                         f"无法读取 Python 文件: {exc}", path=path)
                 return GraphBuildResult(None, [diagnostic], False)
             reparsed.append(parse_python(data, path))
-        return build_graph(root, registry, reused + reparsed, config)
+        return build_graph(root, registry, reused + reparsed, config, precomputed_manifest=current_manifest)
     except (KeyError, TypeError, ValueError, AttributeError):
         results, diagnostics = parse_python_tree(root, roots)
         if any(d.is_error for d in diagnostics):
@@ -588,3 +610,41 @@ def plan_incremental(previous: dict[str, Any] | None, current: dict[str, Any] | 
     changed = sorted(path for path in old.keys() | new.keys() if old.get(path) != new.get(path))
     return {"full_rebuild": False, "reason": "manifest_delta", "paths": changed,
             "previous_digest": previous["content_digest"], "current_digest": current["content_digest"]}
+
+
+def gc_generations(root: Path, config: dict[str, Any], keep: int = 5) -> dict[str, Any]:
+    """Remove old unreferenced generation snapshots while preserving current.json."""
+    if isinstance(keep, bool) or not isinstance(keep, int) or keep < 1:
+        raise ValueError("keep 必须是正整数")
+    derived = root / config.get("storage", {}).get("derived", ".engineering")
+    generations = derived / "generations"
+    if not generations.exists():
+        return {"active": None, "kept": [], "removed": []}
+    active = None
+    pointer = derived / "current.json"
+    if pointer.exists() and not pointer.is_symlink():
+        try:
+            marker = strict_json_loads(pointer.read_text(encoding="utf-8"))
+            if isinstance(marker, dict) and isinstance(marker.get("generation"), str):
+                active = marker["generation"]
+        except (OSError, ValueError):
+            pass
+    with acquire_write_lock(derived / ".write.lock"):
+        import shutil
+        dirs = [p for p in generations.iterdir()
+                if p.is_dir() and not p.is_symlink() and re.fullmatch(r"[0-9a-f]{64}", p.name)]
+        dirs.sort(key=lambda p: (p.stat().st_mtime_ns, p.name), reverse=True)
+        kept_names: list[str] = []
+        if active and (generations / active).is_dir():
+            kept_names.append(active)
+        for p in dirs:
+            if len(kept_names) >= keep:
+                break
+            if p.name not in kept_names:
+                kept_names.append(p.name)
+        removed: list[str] = []
+        for p in dirs:
+            if p.name not in kept_names:
+                shutil.rmtree(p)
+                removed.append(p.name)
+        return {"active": active, "kept": sorted(kept_names), "removed": sorted(removed)}
