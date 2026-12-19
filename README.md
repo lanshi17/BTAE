@@ -142,7 +142,7 @@ Use `epe policy validate` to check architecture, verification, and workflow conf
 
 Architecture policy `exceptions` may only reference `ADR-*` entities that are `design_status: approved` in the registered snapshot and still within their review deadline, and must match both the rule ID and the `from`/`to` scope of the current dependency edge. Exceptions that miss the scope do not appear in `exceptions_applied`, and the original rule stays in force; if the ADR status, review deadline, or policy structure is invalid, the command returns `error`. `epe architecture diff` keeps the same application record in `expected_architecture`.
 
-You can also run `pip install -e .` inside the virtual environment and then use the `epe` command directly. `epe init` only creates missing governance configuration and returns `blocked` before writing when content conflicts, never overwriting existing files.
+You can also run `pip install -e .` inside the virtual environment and then use the `epe` command directly. `epe init` creates missing governance configuration plus a root `AGENTS.md` draft when absent, reports it in `data.skipped` without modifying bytes when a regular `AGENTS.md` already exists, and returns `blocked` before writing when other targets conflict, never overwriting existing files.
 
 Runtime policy schemas ship with the wheel, so an installed `epe policy validate` does not depend on the `engineering/schemas` directory of the current source repository.
 
