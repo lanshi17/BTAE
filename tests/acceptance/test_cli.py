@@ -120,6 +120,7 @@ def test_init_rejects_symlinked_derived_directory(tmp_path, capsys):
     assert main(["--root", str(tmp_path), "--format", "json", "init"]) == 1
     result = json.loads(capsys.readouterr().out)
     assert result["diagnostics"][0]["code"] == "EPE-PATH-SYMLINK"
+    assert result["data"] == {"created": [], "skipped": []}
     assert not (outside / ".write.lock").exists()
 
 

@@ -248,7 +248,7 @@ def cmd_init(args) -> CommandResult:
             if not matches: conflicts.append(Diagnostic("EPE-INIT-CONFLICT", Severity.ERROR, f"目标文件已存在且内容不同: {rel}", path=rel))
     if conflicts: return _result("init", "blocked", conflicts, {"created": [], "skipped": []})
     if _init_path_has_symlink(root, ".engineering"):
-        return _result("init", "blocked", [Diagnostic("EPE-PATH-SYMLINK", Severity.ERROR, "初始化派生目录不能是符号链接: .engineering", path=".engineering")], {"created": []})
+        return _result("init", "blocked", [Diagnostic("EPE-PATH-SYMLINK", Severity.ERROR, "初始化派生目录不能是符号链接: .engineering", path=".engineering")], {"created": [], "skipped": []})
     created: list[str] = []
     created_files: list[tuple[Path, int, int]] = []
 
@@ -267,7 +267,7 @@ def cmd_init(args) -> CommandResult:
         try:
             lock = _safe_input(root, ".engineering/.write.lock")
         except ValueError as exc:
-            return _result("init", "blocked", [Diagnostic("EPE-PATH-SYMLINK", Severity.ERROR, str(exc), path=".engineering")], {"created": []})
+            return _result("init", "blocked", [Diagnostic("EPE-PATH-SYMLINK", Severity.ERROR, str(exc), path=".engineering")], {"created": [], "skipped": []})
         with acquire_write_lock(lock):
             if "AGENTS.md" not in skipped:
                 path = root / "AGENTS.md"
@@ -297,7 +297,7 @@ def cmd_init(args) -> CommandResult:
             for rel in ["engineering/tasks", "engineering/changesets", "engineering/approvals", "engineering/evidence", "engineering/audit", ".engineering"]:
                 if _init_path_has_symlink(root, rel):
                     rollback_created_files()
-                    return _result("init", "blocked", [Diagnostic("EPE-PATH-SYMLINK", Severity.ERROR, f"初始化目录不能包含符号链接: {rel}", path=rel)], {"created": []})
+                    return _result("init", "blocked", [Diagnostic("EPE-PATH-SYMLINK", Severity.ERROR, f"初始化目录不能包含符号链接: {rel}", path=rel)], {"created": [], "skipped": []})
                 (root / rel).mkdir(parents=True, exist_ok=True)
     except WriteConflict as exc:
         rollback_created_files()
