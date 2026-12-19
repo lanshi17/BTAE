@@ -175,6 +175,10 @@ def _init_path_has_symlink(root: Path, relative: str) -> bool:
     return False
 
 
+def _agents_charter_template() -> str:
+    return files("epe.data.templates").joinpath("AGENTS.md").read_text(encoding="utf-8")
+
+
 def cmd_init(args) -> CommandResult:
     root = _root(args.root); cfg = default_config(); targets = {
         "engineering/epe.yaml": cfg,
@@ -197,7 +201,22 @@ def cmd_init(args) -> CommandResult:
         "engineering/templates/contract.yaml": "schema_version: 1\nid: CONTRACT-001\ntype: Contract\nname: \"\"\ndesign_status: draft\nimplementation_status: not_started\nverification_status: pending\nversion: 1\nschema: {}\n",
         "engineering/templates/adr.md": "---\nid: ADR-001\ntype: ADR\nname: \"\"\ndesign_status: reviewed\nimplementation_status: not_started\nverification_status: pending\n---\n\n# ADR\n\n## Context\n\n## Decision\n",
     }
+    agents_template = _agents_charter_template()
     conflicts: list[Diagnostic] = []
+    skipped: list[str] = []
+    if _init_path_has_symlink(root, "AGENTS.md"):
+        conflicts.append(Diagnostic("EPE-PATH-SYMLINK", Severity.ERROR, "初始化目标路径不能包含符号链接: AGENTS.md", path="AGENTS.md"))
+    else:
+        agents_path = root / "AGENTS.md"
+        try: agents_path.resolve().relative_to(root)
+        except ValueError:
+            conflicts.append(Diagnostic("EPE-PATH-SYMLINK", Severity.ERROR, "目标路径解析后逃出仓库根: AGENTS.md", path="AGENTS.md"))
+        else:
+            if agents_path.exists():
+                if agents_path.is_file():
+                    skipped.append("AGENTS.md")
+                else:
+                    conflicts.append(Diagnostic("EPE-INIT-CONFLICT", Severity.ERROR, "目标文件已存在且不是普通文件: AGENTS.md", path="AGENTS.md"))
     for rel, value in targets.items():
         path = root / rel
         if _init_path_has_symlink(root, rel):
@@ -227,7 +246,7 @@ def cmd_init(args) -> CommandResult:
             if rel.endswith(".md") and expected.startswith("---"):
                 matches = existing.split("---", 2)[:2] == expected.split("---", 2)[:2]
             if not matches: conflicts.append(Diagnostic("EPE-INIT-CONFLICT", Severity.ERROR, f"目标文件已存在且内容不同: {rel}", path=rel))
-    if conflicts: return _result("init", "blocked", conflicts, {"created": []})
+    if conflicts: return _result("init", "blocked", conflicts, {"created": [], "skipped": []})
     if _init_path_has_symlink(root, ".engineering"):
         return _result("init", "blocked", [Diagnostic("EPE-PATH-SYMLINK", Severity.ERROR, "初始化派生目录不能是符号链接: .engineering", path=".engineering")], {"created": []})
     created: list[str] = []
@@ -250,6 +269,13 @@ def cmd_init(args) -> CommandResult:
         except ValueError as exc:
             return _result("init", "blocked", [Diagnostic("EPE-PATH-SYMLINK", Severity.ERROR, str(exc), path=".engineering")], {"created": []})
         with acquire_write_lock(lock):
+            if "AGENTS.md" not in skipped:
+                path = root / "AGENTS.md"
+                with path.open("x", encoding="utf-8") as handle:
+                    handle.write(agents_template); handle.flush(); os.fsync(handle.fileno())
+                    stat = os.fstat(handle.fileno())
+                created_files.append((path, stat.st_dev, stat.st_ino))
+                created.append("AGENTS.md")
             for rel, value in targets.items():
                 path = root / rel
                 if not path.exists():
@@ -275,14 +301,14 @@ def cmd_init(args) -> CommandResult:
                 (root / rel).mkdir(parents=True, exist_ok=True)
     except WriteConflict as exc:
         rollback_created_files()
-        return _result("init", "blocked", [Diagnostic("EPE-WRITE-CONFLICT", Severity.ERROR, str(exc))], {"created": []})
+        return _result("init", "blocked", [Diagnostic("EPE-WRITE-CONFLICT", Severity.ERROR, str(exc))], {"created": [], "skipped": []})
     except FileExistsError as exc:
         rollback_created_files()
-        return _result("init", "blocked", [Diagnostic("EPE-WRITE-CONFLICT", Severity.ERROR, f"初始化并发冲突: {exc}")], {"created": []})
+        return _result("init", "blocked", [Diagnostic("EPE-WRITE-CONFLICT", Severity.ERROR, f"初始化并发冲突: {exc}")], {"created": [], "skipped": []})
     except OSError as exc:
         rollback_created_files()
-        return _result("init", "error", [Diagnostic("EPE-INIT-STORE", Severity.ERROR, str(exc))], {"created": created})
-    return _result("init", "passed", data={"created": created})
+        return _result("init", "error", [Diagnostic("EPE-INIT-STORE", Severity.ERROR, str(exc))], {"created": created, "skipped": skipped})
+    return _result("init", "passed", data={"created": created, "skipped": skipped})
 
 
 def yaml_dump(value: Any) -> str:

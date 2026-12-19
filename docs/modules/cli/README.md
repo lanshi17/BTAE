@@ -32,7 +32,7 @@ CLI 管参数、装配和流程，不内嵌审批、证据有效性或架构规�
 
 | 命令组 | 主要协作模块 | 允许副作用 |
 | --- | --- | --- |
-| init | governance、adapters | 创建缺失配置/模板，拒绝覆盖冲突 |
+| init | governance、adapters | 创建缺失配置/模板与缺失的根 AGENTS.md 草案；已有 AGENTS.md 跳过，其他冲突拒绝覆盖 |
 | inspect | core、adapters | 默认只读 |
 | task create / classify | core、governance、adapters | create 登记任务；classify 只读 |
 | design validate / approve | design、governance、adapters | validate 只读；approve 追加可信记录 |
@@ -62,7 +62,7 @@ status 为 passed/blocked/error/unsupported。JSON stdout 仅含一个完整结�
 
 ## 5. 关键用例流程
 
-**初始化**：解析根与已有配置 → 校验可信初始化输入 → 构造写入计划 → 全量冲突预检 → 取得仓库写许可 → 仅创建缺失文件 → 输出变更清单。遇到已有不同内容时不覆盖，说明需要人工合并；中断时仅清理由本次创建且未被外部修改的临时内容。
+**初始化**：解析根与已有配置 → 校验可信初始化输入 → 构造写入计划 → 全量冲突预检 → 取得仓库写许可 → 仅创建缺失文件 → 输出 `created` / `skipped` 清单。根 `AGENTS.md` 缺失时创建带草案标记的随包模板；已存在普通文件时原样跳过并记入 `skipped`，不作为冲突阻断。其他目标遇到已有不同内容时不覆盖，说明需要人工合并；中断时仅清理由本次创建且未被外部修改的临时内容。
 
 **历史影响**：`impact analyze OLD_ID --previous-generation DIGEST [--new-entity NEW_ID]` 使用指定的历史 generation；必须存在新鲜当前图，结果分开标记历史与当前，移动后的实体由调用方指定。
 
@@ -78,14 +78,14 @@ status 为 passed/blocked/error/unsupported。JSON stdout 仅含一个完整结�
 
 允许依赖所有内部模块，仅本组合入口选择具体 adapter。其他模块不得反向导入 CLI。共享 DTO、诊断和端口应在 core，不将 argparse/Click/Typer 类型传播到领域服务。
 
-init 重复执行不改已有内容；图重建内容幂等；verify 每次产生独立 Run ID；approve 重复相同不可变记录可返回已存在，冲突记录拒绝。写入锁失败用退出码 5，不无限等待。
+init 重复执行不改已有内容：首次创建根 `AGENTS.md`，再次执行报告 `skipped`；图重建内容幂等；verify 每次产生独立 Run ID；approve 重复相同不可变记录可返回已存在，冲突记录拒绝。写入锁失败用退出码 5，不无限等待。
 
 顶层捕获可预期故障并输出结构化诊断；取消验证要求终止本次子进程组并保留可用证据。程序内部错误不能转换为 0，默认不暴露含敏感数据的原始调用栈。
 
 ## 7. 验证设计
 
 - 对每个 MVP 命令验证参数错误、正常结果和领域阻断。
-- 在含已有配置的仓库 init，所有原文件字节不变；冲突前预检不发布部分配置。
+- 在含已有配置的仓库 init，所有原文件字节不变；已有 `AGENTS.md` 保留并跳过，缺失时创建草案；冲突前预检不发布部分配置。
 - 收集子进程大量 stdout/stderr 后，父 CLI 的 JSON 仍是单一可解析对象。
 - check 不执行配置命令；verify 必须留下真实 Run ID 和 Evidence 定位。
 - 在未初始化、无提交、子目录、路径含中文/空格环境下运行，根定位与退出码正确。

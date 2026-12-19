@@ -21,7 +21,7 @@ python -m venv /tmp/epe-wheel-venv
 
 ## 首次闭环
 
-1. `epe init` 只创建缺失的治理文件；已有内容冲突会阻断且不覆盖。
+1. `epe init` 只创建缺失的治理文件与根 `AGENTS.md` 草案模板；已有 `AGENTS.md` 原样跳过并记入结果 `skipped`，其余目标已有不同内容会阻断且不覆盖。缺失创建不代表模板已获批，需填写占位项并审阅后再作为权威规则使用。
 2. 创建并校验实体设计：`epe design create CLASS-001`、`epe design validate CLASS-001`。
 3. 创建 Task 和 ChangeSet，激活两者后运行 `epe graph build`。
 4. 使用 `epe verify TASK-001` 执行验证策略并保存独立 Evidence。

@@ -20,7 +20,7 @@ btae-mcp = "epe.adapters.mcp_server:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-epe = ["data/schemas/*.json"]
+epe = ["data/schemas/*.json", "data/templates/*.md"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

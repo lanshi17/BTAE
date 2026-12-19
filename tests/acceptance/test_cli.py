@@ -7,10 +7,50 @@ def test_init_is_idempotent_and_json(tmp_path, capsys):
     assert main(["--root", str(tmp_path), "--format", "json", "init"]) == 0
     first = json.loads(capsys.readouterr().out)
     assert first["status"] == "passed"
+    assert "AGENTS.md" in first["data"]["created"]
+    assert first["data"]["skipped"] == []
+    charter = tmp_path / "AGENTS.md"
+    assert charter.read_text(encoding="utf-8").startswith("# <PROJECT> Agent Charter")
+    assert "initial scaffold" in charter.read_text(encoding="utf-8")
     assert main(["--root", str(tmp_path), "--format", "json", "init"]) == 0
     second = json.loads(capsys.readouterr().out)
     assert second["status"] == "passed"
+    assert second["data"]["created"] == []
+    assert second["data"]["skipped"] == ["AGENTS.md"]
     assert (tmp_path / "engineering/epe.yaml").exists()
+
+
+def test_init_skips_existing_agents_charter_without_modifying_it(tmp_path, capsys):
+    charter = tmp_path / "AGENTS.md"
+    charter.write_text("# Custom rules\n", encoding="utf-8")
+    before = charter.read_bytes()
+    assert main(["--root", str(tmp_path), "--format", "json", "init"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "passed"
+    assert result["data"]["created"] and "AGENTS.md" not in result["data"]["created"]
+    assert result["data"]["skipped"] == ["AGENTS.md"]
+    assert charter.read_bytes() == before
+    assert (tmp_path / "engineering/epe.yaml").exists()
+
+
+def test_init_rejects_symlinked_agents_charter_without_writing(tmp_path, capsys):
+    outside = tmp_path.parent / f"{tmp_path.name}-outside-agents"; outside.write_text("keep", encoding="utf-8")
+    (tmp_path / "AGENTS.md").symlink_to(outside)
+    assert main(["--root", str(tmp_path), "--format", "json", "init"]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "blocked"
+    assert any(item["code"] == "EPE-PATH-SYMLINK" and item["path"] == "AGENTS.md" for item in result["diagnostics"])
+    assert not (tmp_path / "engineering/epe.yaml").exists()
+    assert outside.read_text(encoding="utf-8") == "keep"
+
+
+def test_init_rejects_directory_at_agents_charter_path(tmp_path, capsys):
+    (tmp_path / "AGENTS.md").mkdir()
+    assert main(["--root", str(tmp_path), "--format", "json", "init"]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "blocked"
+    assert any(item["code"] == "EPE-INIT-CONFLICT" and item["path"] == "AGENTS.md" for item in result["diagnostics"])
+    assert not (tmp_path / "engineering/epe.yaml").exists()
 
 
 def test_unsupported_is_explicit(tmp_path, capsys):
@@ -30,6 +70,7 @@ def test_existing_file_conflict_does_not_overwrite(tmp_path, capsys):
     output = json.loads(capsys.readouterr().out)
     assert output["status"] == "blocked"
     assert path.read_bytes() == before
+    assert not (tmp_path / "AGENTS.md").exists()
 
 
 def test_init_rejects_target_and_parent_symlinks_without_writing(tmp_path, capsys):
@@ -68,6 +109,7 @@ def test_init_rolls_back_files_created_before_storage_failure(tmp_path, capsys, 
     assert result["status"] == "error"
     assert not (tmp_path / "engineering/epe.yaml").exists()
     assert not (tmp_path / "engineering/policies/architecture.yaml").exists()
+    assert not (tmp_path / "AGENTS.md").exists()
     assert not list((tmp_path / ".engineering").glob(".write.lock")) if (tmp_path / ".engineering").exists() else True
 
 

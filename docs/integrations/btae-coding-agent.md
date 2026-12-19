@@ -64,7 +64,7 @@ MCP 只提供上下文与草案，不构成批准、写入隔离、宿主信任�
 
 ## 目标仓库引导
 
-Skill 附带最小模板 [AGENTS.md](../../skills/btae-coding-agent/templates/AGENTS.md)、[SPEC.md](../../skills/btae-coding-agent/templates/SPEC.md)、[task-record.md](../../skills/btae-coding-agent/templates/task-record.md) 和 [ADR.md](../../skills/btae-coding-agent/templates/ADR.md)，仅在用户明确要求或目标仓库确实没有权威文档时使用。新建权威文档前必须用 `git check-ignore -v <path>` 确认可提交；优先复用已有规划位置，不在普通仓库中预建 `docs/intent/`、`engineering/`。
+Skill 附带最小模板 [AGENTS.md](../../skills/btae-coding-agent/templates/AGENTS.md)、[SPEC.md](../../skills/btae-coding-agent/templates/SPEC.md)、[task-record.md](../../skills/btae-coding-agent/templates/task-record.md) 和 [ADR.md](../../skills/btae-coding-agent/templates/ADR.md)，仅在用户明确要求或目标仓库确实没有权威文档时使用。目标仓库已安装 `epe` 时，`epe init` 会在根 `AGENTS.md` 缺失时创建带草案标记的随包模板，已存在则原样跳过；不会替用户填充命令或把模板视为已批准。新建权威文档前必须用 `git check-ignore -v <path>` 确认可提交；优先复用已有规划位置，不在普通仓库中预建 `docs/intent/`、`engineering/`。
 
 ## 变更分级与接管
 

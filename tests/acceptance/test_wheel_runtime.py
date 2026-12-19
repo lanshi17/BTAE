@@ -23,3 +23,22 @@ def test_all_authoritative_schemas_are_packaged():
     names = {path.name for path in Path("engineering/schemas").glob("*.json")}
     packaged = {item.name for item in files("epe.data.schemas").iterdir() if item.name.endswith(".json")}
     assert names <= packaged
+
+
+def test_packaged_agents_charter_template_matches_required_sections():
+    from importlib.resources import files
+
+    packaged = files("epe.data.templates").joinpath("AGENTS.md").read_text(encoding="utf-8")
+    skill = Path("skills/btae-coding-agent/templates/AGENTS.md").read_text(encoding="utf-8")
+    for heading in (
+        "# <PROJECT> Agent Charter",
+        "## Precedence",
+        "## Repository map",
+        "## Authoritative commands",
+        "## Boundaries",
+        "## Workflow and evidence",
+        "## Conventions",
+    ):
+        assert heading in packaged
+        assert heading in skill
+    assert "initial scaffold" in packaged
