@@ -44,6 +44,7 @@ cd /mnt/data/Projects/Systems/01_btae
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -e '.[test]'
+epe --version
 ```
 
 Installation makes the `epe` and `btae-mcp` commands available. If you only need the CLI, you can skip installation and use the `PYTHONPATH=src` form below.
@@ -111,6 +112,8 @@ env = { BTAE_ROOT = "/absolute/path/to/01_btae" }
 
 On startup the client calls `btae_project_context`, then `btae_design_plan`, and calls `btae_validate_project` before implementation completes. Full tools, resources, and permission boundaries are in the [MCP integration guide](docs/integrations/btae-coding-agent.md).
 
+The Skill package itself contains no `mcp/` or `src/epe/`; the MCP command must point at a BTAE checkout or at an installed `btae-epe` entrypoint. The integration guide includes the DSH registration example and notes that DSH exposes the tools as `mcp__btae__btae_project_context` and similar names.
+
 Without installing into the system environment, use `PYTHONPATH=src`:
 
 ```bash
@@ -138,11 +141,11 @@ Tasks transition under constraints with `epe task transition TASK-001 activate|c
 
 Approval import appends local hash-chain audit events, checkable with `epe audit verify`; this detects tampering but does not replace remote immutable auditing or host permission protection.
 
-Use `epe policy validate` to check architecture, verification, and workflow configuration before running a task.
+Use `epe --format json policy validate` to check architecture, verification, and workflow configuration before running a task. JSON mode emits one `CommandResult` object; default text prints a status line plus data.
 
 Architecture policy `exceptions` may only reference `ADR-*` entities that are `design_status: approved` in the registered snapshot and still within their review deadline, and must match both the rule ID and the `from`/`to` scope of the current dependency edge. Exceptions that miss the scope do not appear in `exceptions_applied`, and the original rule stays in force; if the ADR status, review deadline, or policy structure is invalid, the command returns `error`. `epe architecture diff` keeps the same application record in `expected_architecture`.
 
-You can also run `pip install -e .` inside the virtual environment and then use the `epe` command directly. `epe init` creates missing governance configuration plus a root `AGENTS.md` draft when absent, reports it in `data.skipped` without modifying bytes when a regular `AGENTS.md` already exists, and returns `blocked` before writing when other targets conflict, never overwriting existing files.
+You can also run `pip install -e .` inside the virtual environment and then use the `epe` command directly. `epe init` creates missing governance configuration plus a root `AGENTS.md` draft when absent, reports it in `data.skipped` without modifying bytes when a regular `AGENTS.md` already exists, and returns `blocked` before writing when other targets conflict, never overwriting existing files. It creates the missing storage and `engineering/contracts` directories, adds a missing `.gitignore` with `.engineering/` (or warns without rewriting an existing `.gitignore` that lacks the rule), and accepts `--project-id PROJ-...`; without that flag it derives the ID from the project directory or preserves an existing valid value. Template defaults stay drafts: `approval.yaml` uses `decision: pending` and `adr.md` uses `design_status: draft`.
 
 Runtime policy schemas ship with the wheel, so an installed `epe policy validate` does not depend on the `engineering/schemas` directory of the current source repository.
 

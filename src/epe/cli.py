@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from epe import __version__
-from epe.adapters.repository import Repository, default_config, load_config
+from epe.adapters.repository import Repository, default_config, load_config, project_id_from_name, valid_project_id
 from epe.adapters.storage import atomic_write_json, acquire_write_lock, WriteConflict
 from epe.core.diagnostics import Diagnostic, Severity
 from epe.core.models import CommandResult, ResultStatus
@@ -109,6 +109,7 @@ def _print(result: CommandResult, fmt: str) -> int:
         "EPE-TASK-CHANGESET", "EPE-TASK-REVISION", "EPE-TASK-WORKFLOW", "EPE-TASK-UNKNOWN-FIELD",
         "EPE-VERIFY-CONFIG", "EPE-VERIFY-NO-CHECKS",
         "EPE-CHANGESET-ID", "EPE-PATH-OUTSIDE", "EPE-PATH-SYMLINK", "EPE-ENTITY-ID", "EPE-DESIGN-ID",
+        "EPE-INIT-PROJECT-ID",
     )
     if obj["status"] == "error" and any(str(code).startswith(parameter_prefixes) for code in codes):
         return 2
@@ -175,12 +176,51 @@ def _init_path_has_symlink(root: Path, relative: str) -> bool:
     return False
 
 
+def _existing_project_id(root: Path) -> str | None:
+    relative = "engineering/epe.yaml"
+    if _init_path_has_symlink(root, relative):
+        return None
+    path = root / relative
+    if not path.is_file():
+        return None
+    try:
+        value, diagnostics = parse_yaml_bytes(path.read_bytes(), relative)
+    except OSError:
+        return None
+    if diagnostics or not isinstance(value, dict):
+        return None
+    candidate = value.get("project_id")
+    return candidate if valid_project_id(candidate) else None
+
+
+def _gitignore_ignores_engineering(text: str) -> bool:
+    patterns = {
+        ".engineering",
+        ".engineering/",
+        "/.engineering",
+        "/.engineering/",
+        ".engineering/*",
+        ".engineering/**",
+    }
+    return any(line.strip() in patterns for line in text.splitlines())
+
+
 def _agents_charter_template() -> str:
     return files("epe.data.templates").joinpath("AGENTS.md").read_text(encoding="utf-8")
 
 
 def cmd_init(args) -> CommandResult:
-    root = _root(args.root); cfg = default_config(); targets = {
+    root = _root(args.root)
+    explicit_project_id = getattr(args, "project_id", None)
+    if explicit_project_id is not None and not valid_project_id(explicit_project_id):
+        return _result(
+            "init",
+            "error",
+            [Diagnostic("EPE-INIT-PROJECT-ID", Severity.ERROR, "project_id 必须匹配 PROJ-[A-Z0-9][A-Z0-9_-]*", path="engineering/epe.yaml")],
+            {"created": [], "skipped": []},
+        )
+    project_id = explicit_project_id or _existing_project_id(root) or project_id_from_name(root.name)
+    cfg = default_config(project_id); targets = {
         "engineering/epe.yaml": cfg,
         "engineering/policies/architecture.yaml": {"schema_version": 1, "forbidden_dependencies": []},
         "engineering/policies/verification.yaml": {"schema_version": 1, "checks": []},
@@ -192,18 +232,20 @@ def cmd_init(args) -> CommandResult:
     template_defaults = {
         "engineering/templates/task.yaml": "schema_version: 1\nid: TASK-001\ntype: feature\nobjective: \"\"\nacceptance: []\nrisk: low\ntarget_entities: []\nstatus: planned\n",
         "engineering/templates/changeset.yaml": "schema_version: 1\nid: CHANGE-001\ntask: TASK-001\nowner: \"\"\naffected_entities: []\nwrite_scope: []\nprotected: []\ndependencies: []\nstatus: planned\n",
-        "engineering/templates/approval.yaml": "schema_version: 1\nid: APPROVAL-001\nentity_id: CLASS-001\nrevision: \"\"\ndecision: approved\nidentity:\n  id: \"\"\nauthorization_source: \"\"\ntimestamp: \"\"\nrisk_scope: [low]\nsignature: \"\"\n",
+        "engineering/templates/approval.yaml": "schema_version: 1\nid: APPROVAL-001\nentity_id: CLASS-001\nrevision: \"\"\ndecision: pending\nidentity:\n  id: \"\"\nauthorization_source: \"\"\ntimestamp: \"\"\nrisk_scope: []\nsignature: \"\"\n",
         "engineering/templates/evidence.yaml": "schema_version: 1\nid: EVIDENCE-001\nrun_id: RUN-001\ntarget_entities: []\nchecker: \"\"\nchecker_version: \"1\"\ncommand: []\ncwd: \"\"\nstarted_at: \"\"\nfinished_at: \"\"\nexit_code: null\nexpected_exit_code: 0\nresult: not_run\nvalidity: unknown\ninput_manifest: {}\nartifacts: []\nenvironment: {}\nprovenance: {}\n",
         "engineering/templates/architecture.md": "---\nid: ARCH-001\ntype: Architecture\nname: \"\"\ndesign_status: draft\nimplementation_status: not_started\nverification_status: pending\n---\n\n# Architecture\n\n## Boundary\n\n## Constraints\n",
         "engineering/templates/module.md": "---\nid: MOD-001\ntype: Module\nname: \"\"\ndesign_status: draft\nimplementation_status: not_started\nverification_status: pending\n---\n\n# Module\n\n## Responsibility\n\n## Dependencies\n",
         "engineering/templates/component.md": "---\nid: COMP-001\ntype: Component\nname: \"\"\ndesign_status: draft\nimplementation_status: not_started\nverification_status: pending\n---\n\n# Component\n\n## Responsibility\n",
         "engineering/templates/class.md": "---\nid: CLASS-001\ntype: Class\nname: \"\"\ndesign_status: draft\nimplementation_status: not_started\nverification_status: pending\nimplementation: []\nverification: []\n---\n\n# Class\n\n## Responsibility\n\n## Invariants\n",
         "engineering/templates/contract.yaml": "schema_version: 1\nid: CONTRACT-001\ntype: Contract\nname: \"\"\ndesign_status: draft\nimplementation_status: not_started\nverification_status: pending\nversion: 1\nschema: {}\n",
-        "engineering/templates/adr.md": "---\nid: ADR-001\ntype: ADR\nname: \"\"\ndesign_status: reviewed\nimplementation_status: not_started\nverification_status: pending\n---\n\n# ADR\n\n## Context\n\n## Decision\n",
+        "engineering/templates/adr.md": "---\nid: ADR-001\ntype: ADR\nname: \"\"\ndesign_status: draft\nimplementation_status: not_started\nverification_status: pending\n---\n\n# ADR\n\n## Context\n\n## Decision\n\n## Consequences\n",
     }
     agents_template = _agents_charter_template()
     conflicts: list[Diagnostic] = []
     skipped: list[str] = []
+    gitignore_needs_create = False
+    gitignore_warning: Diagnostic | None = None
     if _init_path_has_symlink(root, "AGENTS.md"):
         conflicts.append(Diagnostic("EPE-PATH-SYMLINK", Severity.ERROR, "初始化目标路径不能包含符号链接: AGENTS.md", path="AGENTS.md"))
     else:
@@ -246,6 +288,27 @@ def cmd_init(args) -> CommandResult:
             if rel.endswith(".md") and expected.startswith("---"):
                 matches = existing.split("---", 2)[:2] == expected.split("---", 2)[:2]
             if not matches: conflicts.append(Diagnostic("EPE-INIT-CONFLICT", Severity.ERROR, f"目标文件已存在且内容不同: {rel}", path=rel))
+    if _init_path_has_symlink(root, ".gitignore"):
+        conflicts.append(Diagnostic("EPE-PATH-SYMLINK", Severity.ERROR, "初始化目标路径不能包含符号链接: .gitignore", path=".gitignore"))
+    else:
+        gitignore_path = root / ".gitignore"
+        try:
+            gitignore_path.resolve().relative_to(root)
+        except ValueError:
+            conflicts.append(Diagnostic("EPE-PATH-SYMLINK", Severity.ERROR, "目标路径解析后逃出仓库根: .gitignore", path=".gitignore"))
+        else:
+            if gitignore_path.exists() and not gitignore_path.is_file():
+                conflicts.append(Diagnostic("EPE-INIT-CONFLICT", Severity.ERROR, "目标文件已存在且不是普通文件: .gitignore", path=".gitignore"))
+            elif gitignore_path.is_file():
+                try:
+                    existing_gitignore = gitignore_path.read_text(encoding="utf-8")
+                except (OSError, UnicodeDecodeError):
+                    gitignore_warning = Diagnostic("EPE-INIT-GITIGNORE", Severity.WARNING, "无法读取 .gitignore；请确认已忽略 .engineering/", path=".gitignore")
+                else:
+                    if not _gitignore_ignores_engineering(existing_gitignore):
+                        gitignore_warning = Diagnostic("EPE-INIT-GITIGNORE", Severity.WARNING, "现有 .gitignore 未忽略 .engineering/；请添加该规则，init 不会改写已有文件", path=".gitignore")
+            else:
+                gitignore_needs_create = True
     if conflicts: return _result("init", "blocked", conflicts, {"created": [], "skipped": []})
     if _init_path_has_symlink(root, ".engineering"):
         return _result("init", "blocked", [Diagnostic("EPE-PATH-SYMLINK", Severity.ERROR, "初始化派生目录不能是符号链接: .engineering", path=".engineering")], {"created": [], "skipped": []})
@@ -294,7 +357,14 @@ def cmd_init(args) -> CommandResult:
                         stat = os.fstat(handle.fileno())
                     created_files.append((path, stat.st_dev, stat.st_ino))
                     created.append(rel)
-            for rel in ["engineering/tasks", "engineering/changesets", "engineering/approvals", "engineering/evidence", "engineering/audit", ".engineering"]:
+            if gitignore_needs_create:
+                path = root / ".gitignore"
+                with path.open("x", encoding="utf-8") as handle:
+                    handle.write(".engineering/\n"); handle.flush(); os.fsync(handle.fileno())
+                    stat = os.fstat(handle.fileno())
+                created_files.append((path, stat.st_dev, stat.st_ino))
+                created.append(".gitignore")
+            for rel in ["engineering/tasks", "engineering/changesets", "engineering/approvals", "engineering/evidence", "engineering/audit", "engineering/contracts", ".engineering"]:
                 if _init_path_has_symlink(root, rel):
                     rollback_created_files()
                     return _result("init", "blocked", [Diagnostic("EPE-PATH-SYMLINK", Severity.ERROR, f"初始化目录不能包含符号链接: {rel}", path=rel)], {"created": [], "skipped": []})
@@ -308,7 +378,7 @@ def cmd_init(args) -> CommandResult:
     except OSError as exc:
         rollback_created_files()
         return _result("init", "error", [Diagnostic("EPE-INIT-STORE", Severity.ERROR, str(exc))], {"created": created, "skipped": skipped})
-    return _result("init", "passed", data={"created": created, "skipped": skipped})
+    return _result("init", "passed", [gitignore_warning] if gitignore_warning else [], data={"created": created, "skipped": skipped, "project_id": project_id})
 
 
 def yaml_dump(value: Any) -> str:
@@ -1303,11 +1373,14 @@ def cmd_context(args) -> CommandResult:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="epe", description="BTAE Engineering Protocol Engine")
-    parser.add_argument("--root", default=None); parser.add_argument("--format", choices=["text", "json"], default="text")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
+    parser.add_argument("--root", default=None)
+    parser.add_argument("--format", choices=["text", "json"], default="text", help="text prints a status line plus data; json prints one CommandResult object")
     sub = parser.add_subparsers(dest="command", required=True)
     def common(p):
-        p.add_argument("--root", default=argparse.SUPPRESS); p.add_argument("--format", choices=["text", "json"], default=argparse.SUPPRESS)
-    p = sub.add_parser("init"); common(p); p.set_defaults(func=cmd_init)
+        p.add_argument("--root", default=argparse.SUPPRESS)
+        p.add_argument("--format", choices=["text", "json"], default=argparse.SUPPRESS, help=argparse.SUPPRESS)
+    p = sub.add_parser("init"); common(p); p.add_argument("--project-id", default=None); p.set_defaults(func=cmd_init)
     p = sub.add_parser("inspect"); common(p); p.set_defaults(func=cmd_inspect)
     changeset = sub.add_parser("changeset"); common(changeset); change_commands = changeset.add_subparsers(dest="changeset_command", required=True)
     p = change_commands.add_parser("create"); common(p); p.add_argument("--file", required=True); p.set_defaults(func=cmd_changeset_create)

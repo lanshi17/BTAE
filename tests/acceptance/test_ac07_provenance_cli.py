@@ -28,7 +28,7 @@ def test_ac07_uncommitted_git_facts_and_input_changes_stale_old_evidence(tmp_pat
     (tmp_path / "docs/classes").mkdir(parents=True)
     (tmp_path / "src").mkdir()
     (tmp_path / "tests").mkdir()
-    (tmp_path / "engineering/contracts").mkdir(parents=True)
+    (tmp_path / "engineering/contracts").mkdir(parents=True, exist_ok=True)
     (tmp_path / "engineering/contracts/CONTRACT-001.yaml").write_text(yaml.safe_dump({
         "schema_version": 1, "id": "CONTRACT-001", "type": "Contract", "name": "Value contract",
         "version": 1, "schema": {"type": "object"},

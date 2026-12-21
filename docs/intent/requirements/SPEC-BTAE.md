@@ -130,7 +130,7 @@ Low 可由配置的自动规则完成设计审核，Medium 增加独立评审记
 
 | MVP 命令 | 输入 / 作用 |
 | --- | --- |
-| `epe init` | 创建缺失配置、模板与根 `AGENTS.md` 草案；已存在 `AGENTS.md` 原样跳过并记入 `data.skipped`；其他已有内容冲突返回诊断，不覆盖已有文件 |
+| `epe init` | 创建缺失配置、模板、存储/契约目录与根 `AGENTS.md` 草案；`--project-id` 可显式设置项目标识，省略时从目录名派生或保留已有有效值；缺失根 `.gitignore` 时写入 `.engineering/` 规则，已有缺失规则只警告不改写；已存在 `AGENTS.md` 原样跳过并记入 `data.skipped`；其他已有内容冲突返回诊断，不覆盖已有文件 |
 | `epe inspect` | 只读列出纳管范围、配置和实现状态 |
 | `epe task create --file PATH` | 校验并登记任务；ID 冲突拒绝 |
 | `epe task classify TASK-ID` | 返回当前分类和缺失项，不伪称智能推断已完成 |
@@ -146,9 +146,9 @@ Low 可由配置的自动规则完成设计审核，Medium 增加独立评审记
 
 当前 `design create` 按实体 ID 生成缺省设计模板并拒绝覆盖已有文件；`context resolve` 提供 C0–C2 基础装配，`impact analyze` 提供有预算的图传播。缺少图或任务时返回明确诊断，不返回空成功。
 
-统一结果包含 `schema_version/command/status/diagnostics/data/evidence_ids`。status 为 `passed/blocked/error/unsupported`；诊断包含稳定 code、severity、message、entity_id、path 和建议动作。退出码约定：0 成功、1 门禁阻断、2 参数或配置错误、3 执行/解析/存储故障、4 不支持、5 写入冲突；多种问题并存时优先报告故障，其次阻断，并保留全部诊断。
+统一结果包含 `schema_version/command/status/diagnostics/data/evidence_ids`。status 为 `passed/blocked/error/unsupported`；诊断包含稳定 code、severity、message、entity_id、path 和建议动作。退出码约定：0 成功、1 门禁阻断、2 参数或配置错误、3 执行/解析/存储故障、4 不支持、5 写入冲突；多种问题并存时优先报告故障，其次阻断，并保留全部诊断。`--format json` 每次调用只输出一个 `CommandResult` JSON；默认 text 为状态行加数据。`epe --version` 输出程序名与包版本。
 
-查询和重建不得变更权威工件；相同输入重建内容幂等。审批与验证属于可审计写入，每次执行保留独立记录，不覆盖旧 Evidence。初始化的路径冲突必须在写入前预检，避免部分初始化后才发现覆盖风险。根 `AGENTS.md` 只在缺失时从随包模板创建草案；已存在普通文件时字节不变并报告 `skipped`，不按内容冲突阻断；符号链接或非普通文件路径仍阻断。`init` 的 `data` 包含 `created` 与 `skipped` 列表。
+查询和重建不得变更权威工件；相同输入重建内容幂等。审批与验证属于可审计写入，每次执行保留独立记录，不覆盖旧 Evidence。初始化的路径冲突必须在写入前预检，避免部分初始化后才发现覆盖风险。根 `AGENTS.md` 只在缺失时从随包模板创建草案；已存在普通文件时字节不变并报告 `skipped`，不按内容冲突阻断；符号链接或非普通文件路径仍阻断。`init` 的 `data` 包含 `created`、`skipped` 列表，成功时还包含实际 `project_id`；默认模板不得预填 `approved` 或 `reviewed`。
 
 ## 9. Agent 操作契约
 
@@ -160,7 +160,7 @@ Low 可由配置的自动规则完成设计审核，Medium 增加独立评审记
 
 | 验收 ID | PRD 需求 | 必需场景与预期结果 |
 | --- | --- | --- |
-| AC-01 | PRD-001 | 在已有工程 init，原文件字节不变；已有 `AGENTS.md` 跳过且字节不变；缺失 `AGENTS.md` 创建草案；冲突可定位 |
+| AC-01 | PRD-001 | 在已有工程 init，原文件字节不变；已有 `AGENTS.md` 跳过且字节不变；缺失 `AGENTS.md` 创建草案；`--project-id` 生效且非法值在写入前拒绝；已有 `.gitignore` 不改写并警告；冲突可定位 |
 | AC-02 | PRD-002 | 重复 ID、重复 YAML 键、悬空边分别产生错误诊断 |
 | AC-03 | PRD-003 | 多文件映射通过；删除已实现类的符号后映射阻断 |
 | AC-04 | PRD-004 | 指定禁止导入与模块循环均被发现；动态盲区显式报告 |

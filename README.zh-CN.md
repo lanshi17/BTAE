@@ -44,6 +44,7 @@ cd /mnt/data/Projects/Systems/01_btae
 python3 -m venv .venv
 . .venv/bin/activate
 python -m pip install -e '.[test]'
+epe --version
 ```
 
 安装后可直接使用 `epe` 和 `btae-mcp` 命令。只需要运行 CLI 时也可以跳过安装，使用下面的 `PYTHONPATH=src` 方式。
@@ -111,6 +112,8 @@ env = { BTAE_ROOT = "/absolute/path/to/01_btae" }
 
 客户端启动后先调用 `btae_project_context`，再调用 `btae_design_plan`；实现完成前调用 `btae_validate_project`。完整工具、资源和权限边界见 [MCP 集成说明](docs/integrations/btae-coding-agent.md)。
 
+Skill 包本身不包含 `mcp/` 或 `src/epe/`；MCP 命令必须指向 BTAE checkout 或已安装的 `btae-epe` 入口。集成说明包含 DSH 注册示例，并注明 DSH 将工具暴露为 `mcp__btae__btae_project_context` 等带命名空间的名称。
+
 无需安装到系统环境时可使用 `PYTHONPATH=src`：
 
 ```bash
@@ -138,11 +141,11 @@ PYTHONPATH=src pytest -q
 
 审批导入会追加本地 hash-chain 审计事件，可用 `epe audit verify` 检查；这能发现篡改但不替代远程不可变审计或宿主权限保护。
 
-可用 `epe policy validate` 在运行任务前统一检查架构、验证和 Workflow 配置。
+可用 `epe --format json policy validate` 在运行任务前统一检查架构、验证和 Workflow 配置。JSON 模式每次只输出一个 `CommandResult` 对象；默认 text 为状态行加数据。
 
 架构策略的 `exceptions` 只能引用注册快照中 `design_status: approved` 且仍在复查期限内的 `ADR-*` 实体，并同时匹配规则 ID 与当前依赖边的 `from`/`to` 范围。范围未命中的例外不会出现在 `exceptions_applied`，原规则继续生效；ADR 状态、复查时间或策略结构无效时命令返回 `error`。`epe architecture diff` 会在 `expected_architecture` 中保留同一份应用记录。
 
-也可以在虚拟环境中执行 `pip install -e .`，随后直接使用 `epe` 命令。`epe init` 会创建缺失的治理配置，并在根 `AGENTS.md` 缺失时创建草案模板；已有普通 `AGENTS.md` 时原样保留并记入 `data.skipped`，不修改字节；其他目标发现内容冲突会在写入前返回 `blocked`，不会覆盖既有文件。
+也可以在虚拟环境中执行 `pip install -e .`，随后直接使用 `epe` 命令。`epe init` 会创建缺失的治理配置，并在根 `AGENTS.md` 缺失时创建草案模板；已有普通 `AGENTS.md` 时原样保留并记入 `data.skipped`，不修改字节；其他目标发现内容冲突会在写入前返回 `blocked`，不会覆盖既有文件。它还会创建缺失的存储目录与 `engineering/contracts`，缺失根 `.gitignore` 时写入 `.engineering/` 规则（已有但缺规则只警告、不改写），并支持 `--project-id PROJ-...`；未指定时从项目目录名派生或保留已有有效值。模板默认保持草案状态：`approval.yaml` 使用 `decision: pending`，`adr.md` 使用 `design_status: draft`。
 
 运行时策略 Schema 已随 wheel 包发布，因此安装后的 `epe policy validate` 不依赖当前源码仓库的 `engineering/schemas` 目录。
 

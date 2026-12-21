@@ -7,6 +7,10 @@ With no positional paths, scan every git-tracked Markdown file under the root.
 Outside a Git worktree, fall back to a recursive glob. Untracked Markdown
 must be named explicitly.
 
+Backticked command-relative tokens starting with ``./`` or ``../`` are skipped
+because they depend on the command's working directory, not on the repository
+root.
+
 Exit codes: 0 = clean, 1 = problems found, 2 = usage or I/O error.
 """
 
@@ -61,6 +65,7 @@ ID_RE = re.compile(
 ID_HEADING_RE = re.compile(
     r"^ {0,3}#{1,6}\s+(?:" + "|".join(ID_PREFIXES) + r")-[A-Za-z0-9._-]*\d[A-Za-z0-9._-]*\b"
 )
+PREFIXED_ID = r"(?:" + "|".join(ID_PREFIXES) + r")-[A-Za-z0-9._-]*\d[A-Za-z0-9._-]*"
 ID_KEY_RE = re.compile(
     r"""(?ix)
     ^\s*
@@ -70,11 +75,13 @@ ID_KEY_RE = re.compile(
       |
       ["'](?:task_id|changeset_id|id)["']\s*:\s*["']
     )
-    ((?:" + "|".join(ID_PREFIXES) + r")-[A-Za-z0-9._-]*\d[A-Za-z0-9._-]*)
+    ("""
+    + PREFIXED_ID
+    + r""")
     """
 )
 ID_BARE_RE = re.compile(
-    r"^\s*(?:[-*]\s+)?((?:" + "|".join(ID_PREFIXES) + r")-[A-Za-z0-9._-]*\d[A-Za-z0-9._-]*)\s*$"
+    r"^\s*(?:[-*]\s+)?(" + PREFIXED_ID + r")\s*$"
 )
 
 SKIP_SCHEMES = {"http", "https", "mailto", "ftp", "data", "tel"}
@@ -124,21 +131,23 @@ def anchors_for(prose: list[tuple[int, str]]) -> set[str]:
     return anchors
 
 
-def is_path_like(token: str, root: Path) -> bool:
-    token = token.strip()
-    if not token or any(char in token for char in " \t<>$*?{}[]|=\"'`\\,;"):
+def is_path_like(text: str, root: Path) -> bool:
+    candidate = text.strip()
+    if not candidate or any(char in candidate for char in " \t<>$*?{}[]|=\"'`\\,;"):
         return False
-    if "://" in token or token.startswith(("/", "~", "//")):
+    if candidate.startswith(("./", "../")):
         return False
-    if "#" in token:
+    if "://" in candidate or candidate.startswith(("/", "~", "//")):
         return False
-    if "/" not in token:
+    if "#" in candidate:
         return False
-    if token.endswith("/"):
+    if "/" not in candidate:
+        return False
+    if candidate.endswith("/"):
         return True
-    if re.search(r"\.[A-Za-z0-9]{1,12}$", token):
+    if re.search(r"\.[A-Za-z0-9]{1,12}$", candidate):
         return True
-    first = token.split("/", 1)[0]
+    first = candidate.split("/", 1)[0]
     return (root / first).exists()
 
 
@@ -206,15 +215,15 @@ def check_file(md: Path, root: Path, check_ids: bool) -> list[str]:
                     errors.append(f"{rel_md}:{number}: missing anchor #{fragment} in {target}")
 
         for code in INLINE_CODE_RE.findall(line):
-            token = code.strip()
-            if is_path_like(token, root):
-                bare = token.rstrip("/").split("::", 1)[0]
+            snippet = code.strip()
+            if is_path_like(snippet, root):
+                bare = snippet.rstrip("/").split("::", 1)[0]
                 candidates = [root / bare, md.parent / bare]
                 if not any(candidate.exists() for candidate in candidates):
-                    errors.append(f"{rel_md}:{number}: missing repository path: {token}")
+                    errors.append(f"{rel_md}:{number}: missing repository path: {snippet}")
                 continue
             if check_ids:
-                for identifier in ID_RE.findall(token):
+                for identifier in ID_RE.findall(snippet):
                     if identifier.endswith(".md"):
                         continue
                     if identifier not in DECLARATIONS:
