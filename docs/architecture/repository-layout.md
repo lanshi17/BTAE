@@ -55,8 +55,8 @@ project/
 - `engineering/` 是治理定义，`src/` 是正式实现，`.engineering/` 是派生数据。若项目本身开发 EPE，其引擎实现仍属于 `src/`。
 - 报告与 Evidence 通过版本和摘要关联本地文件或 CI 产物；大型产物不必全部纳入 Git，但应定义保留期与失效处理。
 - 归档保留原 ID、替代关系、归档原因与版本。历史设计不得进入默认当前上下文。
-- `plans/completed/` 存放完成任务；`archive/plans/` 用于历史迁移或不再活跃维护的计划，避免两个目录承担同一状态语义。
+- `plans` 下的 `completed` 子目录存放完成任务；`archive` 下的计划目录用于历史迁移或不再活跃维护的计划，避免两个位置承担同一状态语义。
 
 ## 当前模板与后续补充
 
-Architecture、Module、Component、Class、Contract、Task / ChangeSet、ADR 和 Evidence 模板已位于 `engineering/templates/`，并由 `epe init` 只在缺失时创建。根 `AGENTS.md` 由 `epe init` 在缺失时从随包模板创建草案，已存在时跳过且不改字节。共同字段为稳定 ID、名称、来源、版本和适用状态；各类型保留自己的必填项，不强迫所有实体采用完全相同正文结构。新增模板仍需通过 Schema、解析和回归证据后再纳入正式规范。
+Architecture、Module、Component、Class、Contract、Task / ChangeSet、ADR 和 Evidence 模板已位于 `engineering/templates/`，并由 `epe init` 只在缺失时创建；安装 EPE 时这些模板是权威来源，Skill 模板只用于 EPE 缺失时的 repo-native 回退。根 `AGENTS.md` 由 `epe init` 在缺失时从随包模板创建草案，已存在时跳过且不改字节。`epe init` 还创建缺失的 storage 目录与 `engineering/contracts`，并确保缺失的根 `.gitignore` 包含 `.engineering/`（已有文件只检查并警告，不改写）。模板默认只含草案/待定状态：审批模板为 `decision: pending`，ADR 模板为 `design_status: draft`。共同字段为稳定 ID、名称、来源、版本和适用状态；各类型保留自己的必填项，不强迫所有实体采用完全相同正文结构。新增模板仍需通过 Schema、解析和回归证据后再纳入正式规范。

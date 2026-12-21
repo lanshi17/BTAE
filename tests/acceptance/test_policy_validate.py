@@ -11,6 +11,17 @@ def test_policy_validate_cli_accepts_initialized_policies(tmp_path, capsys):
     assert result["data"]["valid"] is True
 
 
+def test_policy_validate_json_is_a_single_machine_object(tmp_path, capsys):
+    assert main(["--root", str(tmp_path), "--format", "json", "init"]) == 0
+    capsys.readouterr()
+    assert main(["--root", str(tmp_path), "--format", "json", "policy", "validate"]) == 0
+    output = capsys.readouterr().out
+    result = json.loads(output)
+    assert result["command"] == "policy validate"
+    assert result["status"] == "passed"
+    assert not output.lstrip().startswith("policy validate:")
+
+
 def test_policy_validate_reports_unknown_fields(tmp_path, capsys):
     assert main(["--root", str(tmp_path), "--format", "json", "init"]) == 0
     capsys.readouterr()

@@ -42,3 +42,45 @@ def test_broken_link_is_a_detectable_negative_control(tmp_path: Path):
 
     assert result.returncode == 1
     assert "broken link target: nowhere.md" in result.stdout
+
+
+def test_command_relative_paths_are_not_repository_paths(tmp_path: Path):
+    (tmp_path / "README.md").write_text(
+        "# Commands\n\nRun `./scripts/stop.sh` or `../shared/run.sh` from the service directory.\n",
+        encoding="utf-8",
+    )
+    git_add_all(tmp_path)
+
+    result = run(tmp_path)
+
+    assert result.returncode == 0, result.stdout
+    assert "missing repository path" not in result.stdout
+
+
+def test_missing_repository_path_is_still_detected(tmp_path: Path):
+    (tmp_path / "README.md").write_text("Use `scripts/missing.sh`.\n", encoding="utf-8")
+    git_add_all(tmp_path)
+
+    result = run(tmp_path)
+
+    assert result.returncode == 1
+    assert "missing repository path: scripts/missing.sh" in result.stdout
+
+
+def test_check_ids_accepts_heading_key_and_bare_declarations(tmp_path: Path):
+    (tmp_path / "records.md").write_text(
+        "# TASK-001 heading\n\nTASK-002\n\nid: TASK-003\n\n"
+        "Refs: `TASK-001`, `TASK-002`, `TASK-003`.\n",
+        encoding="utf-8",
+    )
+    git_add_all(tmp_path)
+
+    result = run(tmp_path, "--check-ids")
+
+    assert result.returncode == 0, result.stdout
+
+    (tmp_path / "records.md").write_text("Ref: `TASK-999`\n", encoding="utf-8")
+    result = run(tmp_path, "--check-ids")
+
+    assert result.returncode == 1
+    assert "undeclared ID reference: TASK-999" in result.stdout

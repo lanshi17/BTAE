@@ -70,7 +70,7 @@ Scope + Freshness + Finalize Gate
 
 | 能力 | 当前本地入口 | 用途 |
 | --- | --- | --- |
-| 初始化与状态 | `epe init`、`epe inspect` | 创建缺失治理文件与缺失的根 `AGENTS.md` 草案；已有 AGENTS.md 跳过，查看实体和纳管范围 |
+| 初始化与状态 | `epe init`、`epe inspect` | 创建缺失治理文件、模板、存储/契约目录与 `.gitignore` 规则；缺失根 `AGENTS.md` 创建草案，已有则跳过；查看实体和纳管范围 |
 | 设计与契约 | `epe design create/validate/approve` | 生成草案、校验契约、验证可信审批适用性 |
 | 任务与范围 | `epe task ...`、`epe changeset ...` | 登记任务、激活生命周期、声明和比较 ChangeSet 范围 |
 | 解析与映射 | `epe mapping validate` | 校验路径、符号和设计映射 |

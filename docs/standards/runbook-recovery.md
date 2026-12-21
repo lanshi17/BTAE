@@ -2,7 +2,7 @@
 
 ## 写入冲突
 
-退出码 5 或 `EPE-WRITE-CONFLICT` 表示已有 EPE 写锁或目标文件。先确认没有仍在运行的 EPE 进程，再检查 `.engineering/.write.lock` 的持有者信息；不要在活动进程存在时删除锁。确认失效后删除锁并重试原命令。
+退出码 5 或 `EPE-WRITE-CONFLICT` 表示已有 EPE 写锁或目标文件。先确认没有仍在运行的 EPE 进程，再检查 `.engineering/` 下的 `.write.lock` 持有者信息；不要在活动进程存在时删除锁。确认失效后删除锁并重试原命令。
 
 ## 图快照过期或损坏
 
@@ -32,7 +32,7 @@ epe --format json audit verify
 
 ## 初始化失败
 
-`epe init` 的文件创建采用写锁和独占创建。中途存储故障会回滚本次创建且未被外部修改的文件；检查已有内容后重新运行即可。已存在的 `AGENTS.md` 会原样保留并报告 `skipped`，不会覆盖；缺失时创建草案模板。符号链接或非普通文件路径会被阻断，需改为仓库内普通目录或文件。
+`epe init` 的文件创建采用写锁和独占创建。中途存储故障会回滚本次创建且未被外部修改的文件；检查已有内容后重新运行即可。已存在的 `AGENTS.md` 会原样保留并报告 `skipped`，不会覆盖；缺失时创建草案模板。符号链接或非普通文件路径会被阻断，需改为仓库内普通目录或文件。`epe init` 同时创建缺失的 storage 与 `engineering/contracts` 目录；缺失根 `.gitignore` 时写入 `.engineering/` 规则，已有 `.gitignore` 缺少该规则时返回 `EPE-INIT-GITIGNORE` 警告且不改写。`--project-id` 非法会在写入前以 `EPE-INIT-PROJECT-ID` 和退出码 2 拒绝；修改现有项目标识请编辑 `engineering/epe.yaml` 的 `project_id` 后用 `epe --format json inspect` 复核。
 
 ## 宿主不可用
 

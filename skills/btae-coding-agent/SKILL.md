@@ -11,14 +11,12 @@ Applies BTAE discipline to feature, bugfix, refactor, exploration, and worktree-
 
 Protocol version: v2. Every task record declares `Protocol: v2`; upgrades follow §8.
 
-Check the host's advertised tool list first. If `btae_project_context` is not listed, do not call it — record `repo-native` directly. If it is listed, call it exactly once with a short objective:
+Check the host's advertised tool list first for the configured MCP tool name: raw `btae_project_context`, or a host-namespaced name such as DSH's `mcp__btae__btae_project_context`. If no matching tool is listed, do not call it — record `repo-native` directly. If it is listed, call it exactly once with a short objective (and the target `root` when the project differs from `BTAE_ROOT`):
 
 - `mcp`: the call succeeds and returns bounded sources → use it.
 - `repo-native`: the tool is not listed, the server is not configured, the call errors, or the result is `status: incomplete` with no sources (the normal case for a repository that is not BTAE's own) → use the fallback table below and say so. Never fabricate tool output or silently skip the step.
 
-Record `Tooling: mcp | repo-native (client=<agent runtime> <version>, date=<YYYY-MM-DD>)`. `client` is the agent runtime name and version (for example `Codex CLI 0.42.0` or `omp 1.4`), not the model vendor alone.
-
-`git check-ignore -v <path>` exits 0 and prints a rule for an ignored path; it exits 1 for a tracked or unignored path. Exit 1 is the normal result for a file that can be committed.
+Record `Tooling: mcp | repo-native (client=<agent runtime> <version>, date=<YYYY-MM-DD>)`. `client` is the agent runtime name and version (for example `Codex CLI 0.42.0` or `omp 1.4`), not the model vendor alone. Read the version from the runtime CLI that actually hosts the session (for example `codex --version`, `claude --version`, `dsh --version`, or `omp --version` when present), not from a package manifest or model name. If CLI and manifest disagree (for example `dsh --version` versus `$DSH_INSTALL_DIR/package.json`), record the CLI value and note the discrepancy. If no version is available, write `unknown` and what you checked.
 
 | BTAE surface | Repo-native substitute |
 | --- | --- |
@@ -28,22 +26,51 @@ Record `Tooling: mcp | repo-native (client=<agent runtime> <version>, date=<YYYY
 
 MCP provides context and draft planning only. It never grants approval, write isolation, host trust, or a governance pass. A successful or green tool result is not `approved` / `passed`.
 
-EPE CLI commands (`epe init`, `epe task`, `epe check`, `epe verify`, `epe changeset`) exist only when the project has installed that CLI. Probe; do not cite them as if present.
+EPE CLI commands (`epe init`, `epe task`, `epe check`, `epe verify`, `epe changeset`) exist only when the project has installed that CLI. Probe with `command -v epe` and `epe --version`; do not cite commands as run when absent. For machine-readable results use `--format json`, which emits one CommandResult object per invocation; the default text format prints a human status line plus data.
+
+### EPE discovery and installation
+
+`epe` and `btae-mcp` come from the `btae-epe` package, whose source is the BTAE repository (`https://github.com/lanshi17/BTAE`). This skill ships `agents/`, `references/`, `scripts/`, and `templates/`; `src/epe/` and `mcp/` remain in the BTAE checkout.
+
+Discover an existing installation or checkout before claiming availability:
+
+- `command -v epe` and `epe --version`; `python -m pip show -f btae-epe` (an editable install reports its project location).
+- `BTAE_ROOT`, the workspace's `git remote -v`, or a sibling checkout may identify the source repository. Ask if none is found; do not scan the whole filesystem.
+- Without an installed package, a checkout supports `PYTHONPATH=src python -m epe ...`.
+
+Install only when the user asks or a bootstrap requires it, from a BTAE checkout:
+
+```sh
+python3 -m venv .venv
+. .venv/bin/activate
+python -m pip install -e '.[test]'
+```
+
+This provides `epe` and `btae-mcp`. Record the exact commands and results. If EPE is unavailable and installation is not authorized, remain repo-native and report that EPE commands were not run. MCP registration for Codex and DSH is in [MCP integration](references/mcp-integration.md); the skill alone does not contain `mcp/btae_server.py`.
 
 ## 1. Establish repository authority
 
-1. Find the repository root (`git rev-parse --show-toplevel`) and read the authority documents that exist: `AGENTS.md`, `CLAUDE.md`, contributor docs, CI config. Never create BTAE's own layout (`docs/intent`, `engineering/`) in a foreign repository unless the user asks to bootstrap it.
-2. Prefer declared commands and locations: package scripts, Makefile, CI, existing plans. Do not add a second convention.
-3. If no authority document exists and the work is non-trivial, ask one compact question (objective, whether to bootstrap, where plans live), then continue repo-native. Default to continuing, not stalling.
-4. Before writing authoritative files, check commit-ability: `git check-ignore -v <path>` for each new charter/spec/task file. If ignored, fix the ignore rule or choose a tracked path. A silently ignored authority document is not evidence and may never reach the repository.
-5. Reuse an existing plan/spec/task location before creating one. No empty scaffold directories; no one-document-per-code-file layout.
+1. Find the repository root with `git rev-parse --show-toplevel` and read the authority documents that exist: `AGENTS.md`, `CLAUDE.md`, contributor docs, CI config. Never create BTAE's own layout (`docs/intent`, `engineering/`) in a foreign repository unless the user asks to bootstrap it.
+2. When `git rev-parse --show-toplevel` fails with exit 128 (`fatal: not a git repository`), do not assume the workspace directory is a repository and do not run `git init` automatically. Check candidate project directories with `git -C <candidate> rev-parse --show-toplevel`: if the task targets one nested repository, use that repository as the root and scope work there. If the task spans multiple repositories, or no existing repository matches, ask one compact question: select an existing repository, initialize the intended project root, or continue without Git. Report `blocked` for Git-dependent commit or evidence steps until resolved. If initialization is authorized, run `git init -b main` only in the chosen project root; without Git, record commit/base as unavailable or `null` and continue repo-native when the user accepts.
+3. Prefer declared commands and locations: package scripts, Makefile, CI, existing plans. Do not add a second convention.
+4. If no authority document exists and the work is non-trivial, ask one compact question (objective, whether to bootstrap, where plans live), then continue repo-native. Default to continuing, not stalling.
+5. Before writing authoritative files, check commit-ability only inside a Git worktree with `git check-ignore -v <path>` for each new charter/spec/task file. Exit `0` with a rule means ignored: fix the ignore rule or choose a tracked path; a silently ignored authority document is not evidence and may never reach the repository. Exit `1` means not ignored and is the normal result for a committable path. Exit `128` means not a Git repository or another fatal usage error, not an ignore verdict: apply the non-Git rule above.
+6. Reuse an existing plan/spec/task location before creating one. No empty scaffold directories; no one-document-per-code-file layout.
 
-When bootstrap is explicitly requested or clearly absent, copy the minimal set from `templates/`:
+When bootstrap is explicitly requested or clearly absent and EPE is unavailable, copy the minimal set from `templates/` (see the precedence rules below):
 
 - `templates/AGENTS.md` — scope, authoritative commands, boundaries, evidence rule.
 - `templates/SPEC.md` — intent/spec with observable acceptance conditions.
 - `templates/task-record.md` — task with separated design/implementation/verification/evidence states.
 - `templates/ADR.md` — decision record for T3 changes and architecture exceptions.
+
+### Bootstrap (`/init`), template precedence, and commits
+
+- Bootstrap is classified `Type: governance`, `Tier: T2` because it creates authority and governance files. It is a pre-EPE exception: do not fabricate `TASK-`, `CHANGE-`, or `EVIDENCE-` records or claim approval for the scaffold before EPE and repository authority exist. Record the exact commands, created/skipped files, and check results in the report. If EPE already governs the repository or the user asks for a governed task, use the repository's normal task-record process.
+- Template precedence: when EPE is available, run `epe init` and use `engineering/templates/` as the authoritative EPE template set (`task.yaml`, `changeset.yaml`, `approval.yaml`, `evidence.yaml`, `adr.md`, and the design templates). Do not copy skill templates over them. Use this skill's `templates/` only as the repo-native fallback when EPE is absent, placing files in the repository's existing plan/spec locations (use `task-record.md` and `ADR.md`; create a plans directory only when no convention exists). If EPE is installed later, keep fallback documents as historical records or migrate them deliberately; never silently delete or duplicate them.
+- Empty directories: `epe init` is the explicit exception to the no-empty-scaffold rule: it creates `engineering/{tasks,changesets,approvals,evidence,audit,contracts}/` and `.engineering/` as EPE layout. It creates a missing root `.gitignore` containing `.engineering/`, and warns without rewriting an existing `.gitignore` that lacks the rule. The skill creates no other empty directories.
+- Project identity: `epe init --project-id PROJ-<...>` sets the ID; without the flag, EPE derives it from the project directory name or preserves an existing valid `project_id`. To change it, edit `project_id` in `engineering/epe.yaml` and re-check with `epe --format json inspect`.
+- Commits: bootstrap does not auto-commit; commit only when the user asks or repository instructions require it. Stage only declared bootstrap files, never `git add -A`. If a commit is requested and `git user.name` or `git user.email` is missing, do not set identity yourself: leave files staged or uncommitted, report the exact failed command and error, and state that no commit was created. Never claim committed or approved.
 
 ## 2. Classify and size the change
 
@@ -93,8 +120,8 @@ A docs-only change is T1 only when it cannot alter executable behavior, contract
 1. Run the repository checks for touched stacks. Record the exact command, cwd, UTC start/end, exit code, expected exit code, environment, result, and summary. `result` compares `exit_code` to `expected_exit_code`; it does not mean "the process ran". `expected_exit_code` is `0` except for a declared negative control.
 2. Fingerprint inputs (source + contract) using the canonical manifest format in [evidence fields](references/evidence.md); list artifacts with path and sha256. A digest is reproducible only when its byte format is fixed — do not invent a different serialization. Exclude the evidence record and the task record that contains it from their own manifest; `validity` is anchored to the remaining inputs.
 3. Keep artifacts durable: a repository-relative path or a stable URL. `/tmp` and other session-local files must carry `ephemeral: true` and cannot be the only artifact supporting a gate.
-4. For docs-only changes, run the shipped [link/path checker](scripts/check-docs-links.py) and record its exit code. With no positional paths it checks every git-tracked `*.md`; untracked Markdown must be passed explicitly. Use Markdown relative links for cross-document references; backticked paths are for code or commands.
-5. With EPE installed, run `epe check [--task TASK-ID]` and `epe verify TASK-ID`; resolve errors and unknowns or report them explicitly.
+4. For docs-only changes, run the shipped [link/path checker](scripts/check-docs-links.py) with `--root .` (or `--root PATH` from another cwd) and record its exit code. With no positional paths it checks every git-tracked `*.md`; outside a Git worktree it falls back to a recursive glob, and untracked Markdown must be passed explicitly. Backticked tokens starting `./` or `../` are command-relative and skipped, not treated as repository paths. Use Markdown relative links for cross-document references; backticked paths are for code or commands. `--check-ids` requires backticked BTAE IDs to be declared in a scanned file by a heading, an `id:` / `task_id:` / `changeset_id:` / `related:` key line, or a bare ID line; use it only where those declarations exist and exclude templates when needed.
+5. With EPE installed, run `epe --format json check [--task TASK-ID]` and `epe --format json verify TASK-ID`; parse the single JSON result and resolve errors and unknowns or report them explicitly.
 6. Distinguish "planned check", "ran locally", and "CI-enforced". A green unit-test count does not prove design conformity. If CI configuration or another protected path cannot be changed, do not edit it: include a patch proposal (diff or replacement file) in the report, mark the check `local-only`, and record the missing enforcement as a risk.
 7. Mark evidence `stale` when fingerprinted inputs changed after the run. Keep the historical result; never rewrite it to `valid`.
 

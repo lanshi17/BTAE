@@ -2,10 +2,10 @@ schema_version: 1
 id: APPROVAL-001
 entity_id: CLASS-001
 revision: ""
-decision: approved
+decision: pending
 identity:
   id: ""
 authorization_source: ""
 timestamp: ""
-risk_scope: [low]
+risk_scope: []
 signature: ""

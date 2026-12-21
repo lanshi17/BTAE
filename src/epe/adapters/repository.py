@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+import re
 from importlib.resources import files
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -12,10 +13,30 @@ from epe.core.diagnostics import Diagnostic, Severity
 from epe.core.json_codec import strict_json_loads
 
 
-def default_config() -> dict[str, Any]:
+PROJECT_ID_RE = re.compile(r"^PROJ-[A-Z0-9][A-Z0-9_-]*$")
+
+
+def valid_project_id(value: Any) -> bool:
+    return isinstance(value, str) and PROJECT_ID_RE.fullmatch(value) is not None
+
+
+def project_id_from_name(name: str) -> str:
+    """Derive a schema-valid project ID from a repository directory name."""
+    text = name.strip()
+    if valid_project_id(text):
+        return text
+    if text.upper().startswith("PROJ-"):
+        text = text[5:]
+    suffix = re.sub(r"[^A-Za-z0-9_-]+", "-", text).strip("-_").upper()
+    if not suffix:
+        suffix = "PROJECT"
+    return f"PROJ-{suffix}"
+
+
+def default_config(project_id: str = "PROJ-BTAE") -> dict[str, Any]:
     return {
         "schema_version": 1,
-        "project_id": "PROJ-BTAE",
+        "project_id": project_id,
         "managed": {"design_roots": ["docs"], "code_roots": ["src"], "test_roots": ["tests"], "contract_roots": ["engineering/contracts"]},
         "exclude": [".git", ".engineering", "reports", ".venv", "venv", "__pycache__"],
         "policies": {"architecture": "engineering/policies/architecture.yaml", "verification": "engineering/policies/verification.yaml"},

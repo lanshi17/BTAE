@@ -6,6 +6,7 @@
 
 ```bash
 python -m pip install -e '.[test]'
+epe --version
 epe --format json inspect
 epe --format json policy validate
 epe --format json host capabilities
@@ -21,14 +22,14 @@ python -m venv /tmp/epe-wheel-venv
 
 ## 首次闭环
 
-1. `epe init` 只创建缺失的治理文件与根 `AGENTS.md` 草案模板；已有 `AGENTS.md` 原样跳过并记入结果 `skipped`，其余目标已有不同内容会阻断且不覆盖。缺失创建不代表模板已获批，需填写占位项并审阅后再作为权威规则使用。
+1. `epe init` 只创建缺失的治理文件与根 `AGENTS.md` 草案模板；已有 `AGENTS.md` 原样跳过并记入结果 `skipped`，其余目标已有不同内容会阻断且不覆盖。缺失创建不代表模板已获批：`approval.yaml` 默认 `decision: pending`，`adr.md` 默认 `design_status: draft`，需填写并审阅后才改变状态。`--project-id PROJ-...` 可显式设置项目标识，省略时从项目目录名派生或保留已有有效值；缺失根 `.gitignore` 时创建并写入 `.engineering/`，已有但缺少该规则时只警告而不改写。EPE 还创建 `engineering/{tasks,changesets,approvals,evidence,audit,contracts}/` 与 `.engineering/` 存储目录，这是不创建空脚手架的显式例外。
 2. 创建并校验实体设计：`epe design create CLASS-001`、`epe design validate CLASS-001`。
 3. 创建 Task 和 ChangeSet，激活两者后运行 `epe graph build`。
 4. 使用 `epe verify TASK-001` 执行验证策略并保存独立 Evidence。
 5. 使用 `epe check --task TASK-001` 汇总设计、映射、架构、Evidence 和范围事实。
 6. 只有 `check` 返回 `passed` 后，才能完成 ChangeSet 和 Task。
 
-机器输出始终是一个 `CommandResult` JSON；退出码 0 表示通过，1 表示门禁阻断，2 表示参数/配置错误，3 表示执行/解析/存储故障，4 表示不支持，5 表示写入冲突。
+使用 `--format json` 时机器输出始终是一个 `CommandResult` JSON；默认 text 是状态行加数据，不是单一 JSON。退出码 0 表示通过，1 表示门禁阻断，2 表示参数/配置错误，3 表示执行/解析/存储故障，4 表示不支持，5 表示写入冲突。
 
 ## 查询与上下文
 

@@ -1,5 +1,9 @@
 import json
+from pathlib import Path
 
+import yaml
+
+from epe import __version__
 from epe.cli import main
 
 
@@ -31,6 +35,76 @@ def test_init_skips_existing_agents_charter_without_modifying_it(tmp_path, capsy
     assert result["data"]["skipped"] == ["AGENTS.md"]
     assert charter.read_bytes() == before
     assert (tmp_path / "engineering/epe.yaml").exists()
+
+
+def test_init_derives_project_id_and_writes_safe_templates(tmp_path, capsys):
+    root = tmp_path / "AIOps"
+    assert main(["--root", str(root), "--format", "json", "init"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "passed"
+    assert result["data"]["project_id"] == "PROJ-AIOPS"
+    assert ".gitignore" in result["data"]["created"]
+    assert (root / ".gitignore").read_text(encoding="utf-8") == ".engineering/\n"
+    assert (root / "engineering/contracts").is_dir()
+    config = yaml.safe_load((root / "engineering/epe.yaml").read_text(encoding="utf-8"))
+    assert config["project_id"] == "PROJ-AIOPS"
+    approval = yaml.safe_load((root / "engineering/templates/approval.yaml").read_text(encoding="utf-8"))
+    assert approval["decision"] == "pending"
+    assert approval["identity"]["id"] == ""
+    assert approval["signature"] == ""
+    assert approval["risk_scope"] == []
+    assert "design_status: draft" in (root / "engineering/templates/adr.md").read_text(encoding="utf-8")
+    for name in ("approval.yaml", "adr.md"):
+        assert (root / "engineering/templates" / name).read_text(encoding="utf-8") == (
+            Path("engineering/templates") / name
+        ).read_text(encoding="utf-8")
+
+
+def test_init_project_id_option_and_existing_id_preserved(tmp_path, capsys):
+    root = tmp_path / "AIOps"
+    assert main(["--root", str(root), "--format", "json", "init", "--project-id", "PROJ-CUSTOM"]) == 0
+    capsys.readouterr()
+    config = yaml.safe_load((root / "engineering/epe.yaml").read_text(encoding="utf-8"))
+    assert config["project_id"] == "PROJ-CUSTOM"
+
+    assert main(["--root", str(root), "--format", "json", "init"]) == 0
+    second = json.loads(capsys.readouterr().out)
+    assert second["status"] == "passed"
+    assert second["data"]["created"] == []
+    assert second["data"]["project_id"] == "PROJ-CUSTOM"
+
+
+def test_init_rejects_invalid_project_id_before_writing(tmp_path, capsys):
+    root = tmp_path / "AIOps"
+    assert main(["--root", str(root), "--format", "json", "init", "--project-id", "not-valid"]) == 2
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "error"
+    assert result["diagnostics"][0]["code"] == "EPE-INIT-PROJECT-ID"
+    assert not root.exists()
+
+
+def test_init_warns_about_existing_gitignore_without_rewriting_it(tmp_path, capsys):
+    root = tmp_path / "existing-ignore"
+    root.mkdir()
+    gitignore = root / ".gitignore"
+    gitignore.write_text("node_modules/\n", encoding="utf-8")
+    before = gitignore.read_bytes()
+
+    assert main(["--root", str(root), "--format", "json", "init"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "passed"
+    assert gitignore.read_bytes() == before
+    assert any(item["code"] == "EPE-INIT-GITIGNORE" and item["severity"] == "warning" for item in result["diagnostics"])
+
+    gitignore.write_text("node_modules/\n.engineering/\n", encoding="utf-8")
+    assert main(["--root", str(root), "--format", "json", "init"]) == 0
+    result = json.loads(capsys.readouterr().out)
+    assert not any(item["code"] == "EPE-INIT-GITIGNORE" for item in result["diagnostics"])
+
+
+def test_version_flag(capsys):
+    assert main(["--version"]) == 0
+    assert capsys.readouterr().out.strip() == f"epe {__version__}"
 
 
 def test_init_rejects_symlinked_agents_charter_without_writing(tmp_path, capsys):
