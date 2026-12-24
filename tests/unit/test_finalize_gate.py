@@ -82,3 +82,13 @@ def test_unhashable_task_fields_are_diagnostics():
     for patch in ({"type": []}, {"risk": {}}, {"status": []}, {3: "bad"}):
         task, diagnostics = validate_task({**base, **patch})
         assert task is None and diagnostics
+
+
+def test_project_wide_gate_uses_latest_valid_evidence_across_tasks():
+    checks = [{"id": "A", "command": ["run", "A"]}]
+    older = evidence("A", "2026-01-01T00:00:00Z")
+    newer_failed = evidence("A", "2026-01-02T00:00:00Z", "failed", task_id="TASK-2")
+    assert finalize_gate(None, True, True, True, [older, newer_failed], True, checks)[0] == "blocked"
+    newer_valid = evidence("A", "2026-01-03T00:00:00Z", task_id="TASK-2", changeset_id="CHANGE-2")
+    assert finalize_gate(None, True, True, True, [older, newer_failed, newer_valid], True, checks)[0] == "passed"
+    assert finalize_gate(None, True, True, True, [], True, checks)[0] == "blocked"
