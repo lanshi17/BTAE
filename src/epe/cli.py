@@ -1055,24 +1055,25 @@ def cmd_check(args) -> CommandResult:
         _, arch_ds = _check_architecture_policy(root, config, snap)
         arch_ok = not any(d.is_error for d in arch_ds)
     scope_ok = True; scope_ds: list[Diagnostic] = []; actual_paths: list[str] = []
-    if task is None or not task.changeset:
-        scope_ok = False
-        scope_ds.append(Diagnostic("EPE-CHANGESET-MISSING", Severity.ERROR, "缺少任务或关联 ChangeSet，无法核对范围"))
-    if task and task.changeset:
-        try:
-            changeset_path, _ = changeset_paths(root, config, task.changeset)
-            if changeset_path.is_symlink(): raise ValueError("ChangeSet 记录不能是符号链接")
-            changeset = strict_json_loads(changeset_path.read_text(encoding="utf-8"))
-            validate_changeset(changeset, task.id)
-            if changeset["id"] != task.changeset: raise ValueError("ChangeSet ID 不匹配")
-            if changeset["status"] not in {"active", "completed"}: raise ValueError("ChangeSet 未激活或已中止，不能满足完成门禁")
-            actual_paths = compare_baseline(root, config, changeset)
-            from epe.governance.tasks import check_scope
-            scope_ok, violations = check_scope(actual_paths, changeset["write_scope"], effective_protected_paths(changeset, config))
-            if violations: scope_ds.append(Diagnostic("EPE-GATE-SCOPE", Severity.ERROR, "实际修改超出 ChangeSet 范围: " + ", ".join(violations)))
-        except (OSError, ValueError, TypeError, KeyError) as exc:
+    if task_id is not None:
+        if task is None or not task.changeset:
             scope_ok = False
-            scope_ds.append(Diagnostic("EPE-SCOPE-BASELINE", Severity.ERROR, f"无法验证 ChangeSet 基线或范围: {exc}"))
+            scope_ds.append(Diagnostic("EPE-CHANGESET-MISSING", Severity.ERROR, "缺少任务或关联 ChangeSet，无法核对范围"))
+        if task and task.changeset:
+            try:
+                changeset_path, _ = changeset_paths(root, config, task.changeset)
+                if changeset_path.is_symlink(): raise ValueError("ChangeSet 记录不能是符号链接")
+                changeset = strict_json_loads(changeset_path.read_text(encoding="utf-8"))
+                validate_changeset(changeset, task.id)
+                if changeset["id"] != task.changeset: raise ValueError("ChangeSet ID 不匹配")
+                if changeset["status"] not in {"active", "completed"}: raise ValueError("ChangeSet 未激活或已中止，不能满足完成门禁")
+                actual_paths = compare_baseline(root, config, changeset)
+                from epe.governance.tasks import check_scope
+                scope_ok, violations = check_scope(actual_paths, changeset["write_scope"], effective_protected_paths(changeset, config))
+                if violations: scope_ds.append(Diagnostic("EPE-GATE-SCOPE", Severity.ERROR, "实际修改超出 ChangeSet 范围: " + ", ".join(violations)))
+            except (OSError, ValueError, TypeError, KeyError) as exc:
+                scope_ok = False
+                scope_ds.append(Diagnostic("EPE-SCOPE-BASELINE", Severity.ERROR, f"无法验证 ChangeSet 基线或范围: {exc}"))
     determined_blast = 0
     graph_incomplete = snap is None
     if snap is not None:

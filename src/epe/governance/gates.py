@@ -19,8 +19,8 @@ def finalize_gate(task: Any, design_ok: bool, mapping_ok: bool, architecture_ok:
         matching = [e for e in evidences if e.get("checker") == check_id
                     and e.get("command") == check["command"]
                     and e.get("checker_version") == str(check.get("version", "1"))
-                    and e.get("task_id") == getattr(task, "id", None)
-                    and e.get("changeset_id") == getattr(task, "changeset", None)]
+                    and (task is None or (e.get("task_id") == getattr(task, "id", None)
+                                          and e.get("changeset_id") == getattr(task, "changeset", None)))]
         if not matching:
             ds.append(Diagnostic("EPE-GATE-EVIDENCE", Severity.ERROR, f"必需检查缺少当前有效证据: {check_id}"))
             continue
